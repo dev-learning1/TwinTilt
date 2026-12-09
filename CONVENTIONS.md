@@ -231,7 +231,7 @@ git branch -d feature/cce-distance-map
 |---|---|
 | 내부 계산 단위 | SI 단위(m, rad, s)로 계산한다. 계획서·설정에서 쓰는 deg·mm는 경계(설정 로드, 로그 출력)에서만 변환한다. C++·Python 모두 같다 |
 | 이름에 단위 표기 | 단위가 있는 변수·설정 키는 접미로 단위를 붙인다: `_m`, `_mm`, `_rad`, `_deg`, `_sec`, `_hz`, `_mps` (예: `tilt_rad`, `max_tilt_deg`, `control_hz`) |
-| 판 좌표계 | 원점은 판 중심, +X는 팔1 연결부 방향, +Y는 팔2 연결부 방향, +Z는 위 (`docs/maze_board_aruco.png`) |
+| 판 좌표계 | 원점은 판 중심, +X는 팔1 연결부 방향, +Y는 팔2 연결부 방향, +Z는 위 (`docs/maze_board.png`) |
 | 기울기 이름 | X축 기울기 = `pitch` (팔1 담당), Y축 기울기 = `roll` (팔2 담당) (계획서) |
 | 순서 | 2차원 값은 항상 `(x, y)` / `(pitch, roll)` 순서로 쓴다 |
 
