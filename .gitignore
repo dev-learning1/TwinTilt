@@ -1,0 +1,94 @@
+# TwinTilt .gitignore
+# CONVENTIONS.md 5.1절 표와 같게 유지한다. 항목을 바꾸면 두 곳을 같이 고친다.
+
+# ── C++ / CMake ─────────────────────────────────────
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+# clangd 인덱스
+.cache/
+# 외부 SDK(FR5 SDK, ONNX Runtime)는 커밋하지 않는다. CMake 변수로 경로를 넘긴다
+third_party/fairino*/
+third_party/onnxruntime*/
+
+# ── Python ──────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+_skbuild/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# 가상환경
+.venv/
+venv/
+env/
+
+# ── 학습 산출물 ─────────────────────────────────────
+# 실행 폴더 (runs/<algo>/env-v<N>/<실험ID>_s<seed>/)
+runs/
+# TensorBoard·실험 추적
+events.out.tfevents.*
+wandb/
+mlruns/
+# 체크포인트: 관문·최종 정책은 GitHub Release에 첨부한다
+checkpoints/
+*.zip
+*.pt
+*.pth
+*.ckpt
+*.onnx
+# SB3 VecNormalize 통계
+*.pkl
+
+# ── 시뮬레이션 ──────────────────────────────────────
+MUJOCO_LOG.TXT
+
+# ── 실제 로봇·카메라 ────────────────────────────────
+# 장비별 설정 (FR5 네트워크 매핑, 카메라 장치 등). *.example.yaml은 커밋한다
+configs/local/
+*.local.yaml
+# 카메라 보정 결과 (카메라 위치·조명마다 calib.py로 다시 만든다)
+calib_*.json
+# 녹화 영상 (공유 드라이브에 보관)
+recordings/
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# ── 노트북 ──────────────────────────────────────────
+.ipynb_checkpoints/
+
+# ── 비밀정보·개인 환경 ──────────────────────────────
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+
+# ── OS·편집기 임시 파일 ─────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*~
+# Office 문서를 열어 둘 때 생기는 잠금 파일
+~$*
