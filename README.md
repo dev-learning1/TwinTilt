@@ -6,16 +6,16 @@ FAIRINO FR5 매니퓰레이터 2대가 미로판의 X축과 Y축을 하나씩 �
 | --- | --- |
 | 목표 | 시뮬레이션 성공률 90% 이상, 실제 로봇 성공률 70% 이상 |
 | 핵심 결과물 | PPO와 MAPPO 비교 분석, 실제 FR5 두 대 데모 영상, MuJoCo 환경·학습 코드 |
-| 장비 | FR5 2대, DH Robotics PGEA-100-40-O 그리퍼 2개, 미로판과 2축 짐벌 받침대, 천장 뎁스카메라, 측면 웹캠, GPU PC |
+| 장비 | FR5 2대, DH Robotics PGEA-100-40-O 그리퍼 2개, 미로판과 2축 짐벌 받침대, 탁구공(지름 40mm, 2.7g), 천장 뎁스카메라, 측면 웹캠, GPU PC |
 | 언어 | **C++17 (주 언어)**. 다른 언어가 더 효율적인 부분(강화학습 학습·분석)은 Python |
 | 소프트웨어 | MuJoCo, Gymnasium, PettingZoo, Stable-Baselines3, PyTorch, OpenCV, Eigen, ONNX Runtime, FR5 SDK |
 | 기간·인원 | **2026.12.9 ~ 2026.12.31** (23일), 2명 |
 
-![미로판 설계도](docs/maze_board_aruco.png)
+![미로판 설계도](docs/maze_board.png)
 
 ## 작동 흐름
 
-공이 출발 칸에서 출구 구멍(Ø26mm)에 60초 안에 들어가면 성공입니다. 어느 한 팔만으로는 공을 출구까지 보낼 수 없습니다.
+공이 출발 칸에서 출구 구멍(Ø42mm)에 60초 안에 들어가면 성공입니다. 어느 한 팔만으로는 공을 출구까지 보낼 수 없습니다.
 
 | 단계 | 내용 |
 | --- | --- |
@@ -101,8 +101,8 @@ TwinTilt/
 | [프로젝트 계획서](docs/양팔%20미로판%20공%20굴리기%20프로젝트%20계획서.docx) | 개요, 하드웨어·강화학습 설계, 기능별 분담 20개, 일정, 평가 지표, 리스크 (일정은 12주 기준으로 작성됨) |
 | [시나리오](docs/양팔%20미로판%20공%20굴리기%20시나리오.docx) | 작업 환경, 기본 시나리오, 예외 상황과 대응, 확장 시나리오, 평가 방법 |
 | [역할 분담](docs/역할%20분담.md) | 팀원 A·B의 학습 방식과 강화학습 세부 기능 분담 |
-| [`docs/maze_board_aruco.png`](docs/maze_board_aruco.png) · [`docs/maze_all_walls_v2.png`](docs/maze_all_walls_v2.png) | 미로판 설계도 (6×6칸, ArUco 마커 위치, 정답 경로) |
-| `docs/obs_spec.md` | 관측·행동 형식 명세 (작성 예정, 관문 1에서 동결) |
+| [`docs/maze_board.png`](docs/maze_board.png) | **미로판 설계도** (벽 길이, 출발 칸, 출구, 좌표축). 미로판 모델과 `configs/mazes/real.yaml`의 기준. 제작 중 수정될 수 있음 |
+| [`docs/obs_spec.md`](docs/obs_spec.md) | 관측·행동·미로 데이터 형식 명세 (초안, 관문 1에서 동결) |
 | [`CONVENTIONS.md`](CONVENTIONS.md) · [`COMMIT_RULES.md`](COMMIT_RULES.md) | 협업 컨벤션과 커밋 규칙 |
 
 ## 실행
@@ -174,7 +174,7 @@ python -m pytest -q tests
 
 | 작업 | 팀원 A (도희정) | 팀원 B (최치언) |
 | --- | --- | --- |
-| MuJoCo 환경 | 미로판·짐벌·공 모델, 미로 생성기, 단일 환경, 보상 함수 | FR5 두 팔 모델, 거리맵, 멀티 환경 |
+| MuJoCo 환경 | 미로 생성기, 단일 환경, 보상 함수 | 미로판·짐벌·공 모델, FR5 두 팔 모델, 거리맵, 멀티 환경 |
 | 강화학습 | 단일 정책 PPO, 커리큘럼 스케줄러 | MAPPO, 도메인 랜덤화, 학습 기록 |
 | 개선 실험 | 보상 계수, 커리큘럼 단계 | critic 입력, 파라미터 공유 여부 |
 | 실제 로봇 | 카메라 보정·공 추적, 정책 실행 노드 | IK 제어기, FR5 통신, 안전 기능 |
