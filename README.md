@@ -6,7 +6,7 @@ FAIRINO FR5 매니퓰레이터 2대가 미로판의 왼쪽·오른쪽 손잡이�
 | --- | --- |
 | 목표 | 시뮬레이션 성공률 90% 이상, 실제 로봇 성공률 70% 이상 |
 | 핵심 결과물 | PPO와 MAPPO 비교 분석, 실제 FR5 두 대 데모 영상, MuJoCo 환경·학습 코드 |
-| 장비 | FR5 2대, DH Robotics PGEA-100-40-O 그리퍼 2개, 미로판(왼쪽·오른쪽 변에 손잡이 2개, 3×3.7cm·높이 1cm. 받침 없이 두 팔이 손잡이를 단단히 물고 듦), 판 아래 설치한 OpenCR 보드(IMU로 판 기울기 측정), 탁구공(지름 40mm, 2.7g), 천장 뎁스카메라, 측면 웹캠, GPU PC |
+| 장비 | FR5 2대, DH Robotics PGEA-100-40-O 그리퍼 2개, 미로판(왼쪽·오른쪽 변에 손잡이 2개, 3.7×3.7cm·높이 1cm. 받침 없이 두 팔이 손잡이를 단단히 물고 듦), 판 아래 설치한 OpenCR 보드(IMU로 판 기울기 측정), 탁구공(지름 40mm, 2.7g), 천장 뎁스카메라, 측면 웹캠, GPU PC |
 | 언어 | **C++17 (주 언어)**. 다른 언어가 더 효율적인 부분(강화학습 학습·분석)은 Python |
 | 소프트웨어 | MuJoCo, Gymnasium, PettingZoo, Stable-Baselines3, PyTorch, OpenCV, Eigen, ONNX Runtime, FR5 SDK |
 | 기간·인원 | **2026.12.9 ~ 2026.12.31** (23일), 2명 |
@@ -84,7 +84,7 @@ TwinTilt/
 │   ├── sim/                  #   미로 생성기
 │   ├── envs/                 #   Gymnasium 단일 환경, PettingZoo 멀티 환경, 보상, 랜덤화
 │   └── rl/                   #   커리큘럼, 학습 기록, mappo/ (팔별 actor, 중앙 critic)
-├── scripts/                  # train_ppo · train_mappo · evaluate · export_onnx
+├── scripts/                  # train_ppo · train_mappo · evaluate · export_onnx · real_maze_layout(실측 → real.yaml 벽 좌표)
 ├── tests/                    # pytest (C++·Python 결과 일치 시험 포함)
 │
 ├── assets/mjcf/              # MuJoCo 모델: maze_board.xml, fr5_dual.xml
@@ -101,7 +101,11 @@ TwinTilt/
 | [프로젝트 계획서](docs/양팔%20미로판%20공%20굴리기%20프로젝트%20계획서.docx) | 개요, 하드웨어·강화학습 설계, 기능별 분담 20개, 일정, 평가 지표, 리스크 |
 | [시나리오](docs/양팔%20미로판%20공%20굴리기%20시나리오.docx) | 작업 환경, 기본 시나리오, 예외 상황과 대응, 확장 시나리오, 평가 방법 |
 | [역할 분담](docs/역할%20분담.md) | 팀원 A·B의 학습 방식과 강화학습 세부 기능 분담 |
-| [`docs/maze_board.jpg`](docs/maze_board.jpg) | **미로판 실물 사진** (실측 벽 길이, 내부 합계 116.3cm. 빨간 벽은 길이를 바꾼 벽, 노란 끝은 잘라낸 끝). 미로판 모델과 `configs/mazes/real.yaml`의 기준. 손잡이 위치·크기(왼쪽·오른쪽 변에 2개, 3×3.7cm, 높이 1cm)도 표시돼 있습니다. 좌표축과 출구 지름은 사진에 없고 [`obs_spec.md`](docs/obs_spec.md)를 따름 |
+| [`docs/maze_board.jpg`](docs/maze_board.jpg) | **미로판 실물 사진** (실측 벽 길이, 내부 합계 116.3cm. 빨간 벽은 길이를 바꾼 벽, 노란 끝은 잘라낸 끝). 벽 이름(길이 라벨)의 기준이고, 벽 좌표는 아래 `maze_board_coords.png`의 간격 실측을 따릅니다. 판 크기(외벽 바깥 30.6 × 29.9cm)와 손잡이 위치·크기(왼쪽·오른쪽 변에 2개, 3.7×3.7cm, 높이 1cm)도 표시돼 있습니다(12.10 실측값으로 고침). 좌표축과 출구 지름은 사진에 없고 [`obs_spec.md`](docs/obs_spec.md)를 따름 |
+| [`docs/maze_board_coords.png`](docs/maze_board_coords.png) | **미로판 간격 실측 사진** (12.10, 위에서 촬영). 손글씨는 벽 사이 빈 간격(cm)으로 `configs/mazes/real.yaml` 벽 좌표의 기준입니다. 그 위에 판 좌표계(원점·+X·+Y, 5cm 격자)와 `configs/mazes/real.yaml`의 벽 끝점·입구·출구 좌표(cm)를 겹쳐 그린 그림. 판 크기 손글씨는 실측값 30.0·29.3으로 고쳐 적었습니다 |
+| [`docs/maze_drawing.png`](docs/maze_drawing.png) | **미로판 실측 도면** (사진 없이 선으로, 1cm = 30px). 외벽·내벽(두께 0.3cm)·손잡이·입구·출구와 벽 사이 간격 실측값을 표시. 파란 치수는 실측 그대로, 빨간 치수는 모델에 넣은 값(괄호 안이 실측값). `scripts/real_maze_layout.py --drawing`으로 그림 |
+| [`docs/maze_sim_top.png`](docs/maze_sim_top.png) | MuJoCo 미로판 모델(`assets/mjcf/maze_board.xml` + `configs/mazes/real.yaml`)을 천장 카메라(`top`)로 렌더링한 그림. 주황 공이 입구, 회색 원이 출구, 좌우 사각형이 손잡이(왼쪽 `arm_l`, 오른쪽 `arm_r`) |
+| [`docs/maze_sim_tilted.png`](docs/maze_sim_tilted.png) | 같은 모델을 아래쪽(-Y)에서 비스듬히 본 그림. pitch +8°, roll +5°로 기울여 공이 +X, +Y 구석으로 굴러간 상태(obs_spec 1절 부호 확인) |
 | [`docs/obs_spec.md`](docs/obs_spec.md) | 관측·행동·미로 데이터 형식 명세 (초안, 관문 1에서 동결) |
 | [`CONVENTIONS.md`](CONVENTIONS.md) · [`COMMIT_RULES.md`](COMMIT_RULES.md) | 협업 컨벤션과 커밋 규칙 |
 
@@ -174,7 +178,8 @@ python -m pytest -q tests
 
 | 작업 | 팀원 A (도희정) | 팀원 B (최치언) |
 | --- | --- | --- |
-| MuJoCo 환경 | 미로 생성기, 단일 환경, 보상 함수 | 미로판·공 모델(판 기울기 가상 관절 포함), FR5 두 팔 모델, 거리맵, 멀티 환경 |
+| MuJoCo 환경 | 미로판·공 모델(판 기울기 가상 관절 포함), 미로 생성기, 단일 환경, 보상 함수 | FR5 두 팔 모델, 거리맵, 멀티 환경 |
+| 하드웨어 | - | 미로판·손잡이 제작 |
 | 강화학습 | 단일 정책 PPO, 커리큘럼 스케줄러 | MAPPO, 도메인 랜덤화, 학습 기록 |
 | 개선 실험 | 보상 계수, 커리큘럼 단계 | critic 입력, 파라미터 공유 여부 |
 | 실제 로봇 | 카메라 보정·공 추적, 정책 실행 노드 | IK 제어기, FR5 통신, 안전 기능 |
