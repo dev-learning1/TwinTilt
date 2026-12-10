@@ -44,6 +44,8 @@
 | 번호 | 기능 | 언어 | 위치 | 사유 (C++이 아닌 경우) |
 |---|---|---|---|---|
 | 1 | 미로판 모델 | MJCF | `assets/mjcf/maze_board.xml` | 형식 |
+| 1 | 미로 모델 조립 (yaml → 벽 붙이기) | Python | `twintilt/sim/maze_model.py` | 개발 효율: 미로판 모델(`maze_board.xml`)에 yaml의 벽을 MuJoCo `MjSpec` Python API로 붙인다 |
+| 1 | 실제 미로 좌표 계산·도면 | Python | `scripts/real_maze_layout.py` | 일회성 도구: 판을 다시 잴 때만 실측 간격 → `real.yaml` 벽 좌표와 도면을 만든다 |
 | 2 | FR5 두 팔 모델 | MJCF (변환 도구는 Python) | `assets/mjcf/fr5_dual.xml` | 형식. 변환 도구는 일회성 |
 | 3 | 미로 생성기 | Python | `twintilt/sim/maze_gen.py` | 개발 효율: 학습에서만 쓰고, MuJoCo `MjSpec` Python API로 벽을 만드는 편이 훨씬 짧다 |
 | 4 | 거리맵 계산 | **C++** + 바인딩 | `core/src/sim/distance_map.cpp` | - (학습과 실제 루프가 같은 코드를 쓴다) |
