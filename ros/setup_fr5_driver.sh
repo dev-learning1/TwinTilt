@@ -65,6 +65,16 @@ else
   echo "patch 적용: $(basename "${PATCH}")"
 fi
 
+# 공식 저장소는 libfairino.so·libfairino.so.2를 심볼릭 링크가 아니라 대상 이름만 적힌 텍스트 파일로 올려 두었다.
+# 빌드된 드라이버가 이 폴더를 먼저 찾으므로, 그대로 두면 install/setup.bash 없이 실행할 때 "file too short"로 실패한다
+LIBDIR="${SRC}/${DRIVER_PACKAGE}/libfairino/lib"
+for link in libfairino.so libfairino.so.2; do
+  if [[ -f "${LIBDIR}/${link}" && ! -L "${LIBDIR}/${link}" && $(stat -c %s "${LIBDIR}/${link}") -lt 100 ]]; then
+    target="$(tr -d '[:space:]' < "${LIBDIR}/${link}")"
+    ln -sfn "${target}" "${LIBDIR}/${link}"
+  fi
+done
+
 # 3) 빌드: 드라이버 + twintilt_bringup. --symlink-install이라 configs/real.yaml 수정이 바로 반영된다
 # ROS 밖 Python 환경(PYTHONPATH, venv)이 colcon에 섞이지 않게 비운다
 unset PYTHONPATH VIRTUAL_ENV
