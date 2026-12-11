@@ -2,7 +2,7 @@
 
 #include <Eigen/Core>
 
-#include "fakes/empty_board_path_query.hpp"
+#include "twintilt/testing/empty_board_path_query.hpp"
 
 namespace {
 
