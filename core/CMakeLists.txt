@@ -24,9 +24,24 @@ target_compile_definitions(twintilt_core_cpp PRIVATE TWINTILT_VERSION="${PROJECT
 set_target_properties(twintilt_core_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(TWINTILT_BUILD_PYTHON)
+  # Python 3.10 고정 (ROS 2 Humble과 같은 버전). venv를 활성화했으면 venv의 Python을 먼저 찾는다
   set(PYBIND11_FINDPYTHON ON)
-  find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Module)
-  find_package(pybind11 CONFIG REQUIRED)
+  find_package(Python 3.10...<3.11 REQUIRED COMPONENTS Interpreter Development.Module)
+  # pybind11은 apt가 아니라 venv에 설치한 것을 쓴다 (pip install -e ".[dev]").
+  # pip 빌드(SKBUILD)에서는 scikit-build-core가 빌드용 pybind11 경로를 이미 넘겨준다
+  if(NOT SKBUILD)
+    execute_process(
+      COMMAND "${Python_EXECUTABLE}" -m pybind11 --cmakedir
+      OUTPUT_VARIABLE _pybind11_cmakedir
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      RESULT_VARIABLE _pybind11_found)
+    if(NOT _pybind11_found EQUAL 0)
+      message(FATAL_ERROR
+        "${Python_EXECUTABLE}에 pybind11이 없습니다. venv를 활성화하고 pip install -e \".[dev]\"를 먼저 실행하세요")
+    endif()
+    set(pybind11_DIR "${_pybind11_cmakedir}")
+  endif()
+  find_package(pybind11 3.1 CONFIG REQUIRED)
   # NO_EXTRAS: LTO·strip을 끈다 (빌드 결과를 예측 가능하게, lto-wrapper 경고 제거)
   pybind11_add_module(twintilt_core NO_EXTRAS bindings/module.cpp)
   target_link_libraries(twintilt_core PRIVATE twintilt_core_cpp twintilt_warnings)

@@ -88,9 +88,10 @@ git config user.email "<GitHub 계정에 등록된 이메일>"   # 등록 안 �
 git checkout dev
 ```
 
-- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev pybind11-dev`. `[제안]`
-- C++ 빌드는 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
-- Python 가상환경은 각자 리포 루트에 `.venv/`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
+- **Python은 3.10**으로 한다. Ubuntu 22.04의 시스템 Python이고, ROS 2 Humble(`rclpy`)이 이 버전으로만 동작한다. `pyproject.toml`의 `requires-python = "==3.10.*"`로 다른 버전 설치를 막는다. 3.10은 2026.10에 공식 지원이 끝나 라이브러리 새 버전이 3.10을 빼는 경우가 있으므로 라이브러리 버전 고정이 중요하다. (12.11 결정)
+- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev`. pybind11은 apt가 아니라 venv에 설치된 것을 쓴다(`.[dev]`, 버전 고정). `[제안]`
+- C++ 빌드는 venv를 활성화한 뒤 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
+- Python 가상환경은 각자 리포 루트에 `python3.10 -m venv .venv`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
 - FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. `[제안]`
 - 커밋 규칙 자동 검사(`git config core.hooksPath .githooks`)는 `.githooks/`가 리포에 추가되면 켠다. `[제안]`
 - 컴파일러, MuJoCo, Stable-Baselines3, PyTorch 버전은 **두 사람이 동일하게** 맞춘다. 버전이 다르면 같은 시드로도 결과가 달라져 비교 실험이 성립하지 않는다.

@@ -115,18 +115,18 @@ TwinTilt/
 > 코드가 들어오면 채웁니다. 아래는 계획된 명령 형태입니다.
 
 ```bash
-# C++ 빌드 의존성
-sudo apt install -y cmake g++ libeigen3-dev libgtest-dev pybind11-dev
+# C++ 빌드 의존성 (pybind11은 apt가 아니라 venv에 설치된다)
+sudo apt install -y cmake g++ libeigen3-dev libgtest-dev
 
-# C++ 빌드·시험 (실제 로봇용 외부 SDK 경로는 나중에 CMake 변수로: -DONNXRUNTIME_DIR=<경로>)
+# Python 3.10 venv + 설치 (C++ 확장 twintilt_core, 개발 도구 포함). C++을 고치면 다시 실행
+python3.10 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+python -m pytest -q tests
+
+# C++ 빌드·시험 (venv 활성화 상태에서. 실제 로봇용 외부 SDK 경로는 나중에 CMake 변수로: -DONNXRUNTIME_DIR=<경로>)
 cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build
-
-# Python 설치 (C++ 확장 twintilt_core, 개발 도구 포함). C++을 고치면 다시 실행
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-python -m pytest -q tests
 
 # 학습 (시드 0, 1, 2)
 python scripts/train_ppo.py   --config configs/ppo.yaml   --seed 0
