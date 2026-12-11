@@ -88,8 +88,9 @@ git config user.email "<GitHub 계정에 등록된 이메일>"   # 등록 안 �
 git checkout dev
 ```
 
-- C++ 빌드는 리포 루트에서 `cmake -S . -B build && cmake --build build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
-- Python 가상환경은 각자 리포 루트에 `.venv/`로 만들고 `pip install -e .`로 설치한다 (C++ 확장 `twintilt_core` 포함). `[제안]`
+- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev pybind11-dev`. `[제안]`
+- C++ 빌드는 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
+- Python 가상환경은 각자 리포 루트에 `.venv/`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
 - FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. `[제안]`
 - 커밋 규칙 자동 검사(`git config core.hooksPath .githooks`)는 `.githooks/`가 리포에 추가되면 켠다. `[제안]`
 - 컴파일러, MuJoCo, Stable-Baselines3, PyTorch 버전은 **두 사람이 동일하게** 맞춘다. 버전이 다르면 같은 시드로도 결과가 달라져 비교 실험이 성립하지 않는다.
@@ -134,6 +135,7 @@ C++과 Python 양쪽에서 **같은 대상은 같은 이름**을 쓰도록 표�
 - 영문 소문자, 숫자, 하이픈(`-`)만 사용한다.
 - `<이름>`은 GitHub 아이디를 쓴다.
 - 이름만 쓰지 않고 **기능까지** 적는다. 한 사람이 여러 기능을 작업할 수 있기 때문이다.
+- **두 사람이 함께 작업하는 브랜치**(공용 뼈대처럼 둘의 작업이 함께 올라가는 것)는 `<이름>-`을 빼고 `<접두어>/<기능>`으로 쓴다 (예: `feature/core`). 이런 브랜치는 push 전에 항상 pull하고 강제 push(`--force`)를 하지 않는다. (12.11 추가)
 - 기능 이름은 가능하면 1.3절 표의 산출물 이름을 따른다 (`distance-map`, `env-multi`, `ik-controller`).
 
 | ✅ 좋은 예 | ❌ 나쁜 예 |
@@ -315,7 +317,7 @@ git branch -d feature/cce-distance-map
 ### 9.1 C++
 
 - 표준은 C++17, 빌드는 CMake로 한다. 컴파일 경고는 `-Wall -Wextra`로 켜고 경고 없이 빌드되게 한다.
-- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다.
+- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
 - 헤더는 `.hpp`, 구현은 `.cpp`. 헤더 가드는 `#pragma once`.
 - 모든 코드는 `twintilt` 네임스페이스 안에 둔다. 헤더에 `using namespace`를 쓰지 않는다.
 - `new`/`delete`를 직접 쓰지 않고 `std::unique_ptr`·`std::shared_ptr`·값 타입을 쓴다.

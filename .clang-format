@@ -1,0 +1,4 @@
+# CONVENTIONS.md 9.1절: Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자
+BasedOnStyle: Google
+IndentWidth: 2
+ColumnLimit: 100
