@@ -89,6 +89,8 @@ walls_m:                     # 내부 벽 선분: [x1, y1, x2, y2] (벽 중심�
 
 - 속도는 계획서대로 위치 차분으로 구한다. 시뮬레이션에서도 MuJoCo의 qvel을 쓰지 않는다. 실제 로봇과 같은 방법으로 구해야 Sim2Real 차이가 줄어든다.
 - 차분과 정규화는 모두 C++ `obs_builder` 한 곳에서 한다. 시뮬레이션은 바인딩으로, 실제 로봇은 직접 호출한다. 입력은 `(ball_pos_m, tilt_rad, 이전 상태)`, 출력은 11차원 벡터다.
+- 구현: `core/include/twintilt/obs/obs_builder.hpp` (`ObsBuilder::Build`, Python `twintilt_core.ObsBuilder.build`). 정규화 값은 `configs/env.yaml`(`control_period_sec`, `max_tilt_deg`, `obs.ball_vel_scale_mps`, `obs.tilt_rate_scale_deg_per_sec`)과 미로 파일의 `board_size_m`에서 읽는다(`twintilt.envs.obs.make_obs_config`). `ball_pos`와 `tilt`는 자르지 않는다. `path_dist`와 `waypoint_dir`은 거리맵 조회 인터페이스(`core/include/twintilt/sim/path_query.hpp`)로 얻는다.
+- 입력이나 거리맵 결과에 NaN·inf가 있으면 관측을 만들지 않고(C++ `std::nullopt`, Python `ValueError`) 이전 값도 바꾸지 않는다. 실제 로봇에서 인식이 한 번 실패해도 다음 차분이 망가지지 않게 하기 위해서다.
 - 에피소드 첫 스텝은 이전 값이 없으므로 속도 성분을 0으로 둔다.
 
 ### 3.2 거리맵
@@ -268,3 +270,4 @@ A·B가 정해서 이 문서에 반영하고 `[결정 필요]` 표시를 지운�
 | 2026.12.11 | - | 2절에 커리큘럼 미로(단계 1~4) 정의 추가 | 팀원 A |
 | 2026.12.11 | - | 6절: 3단계(실제 미로)에서 출발점을 경로 거리 비율로 출구 쪽에 당길 수 있게 함 | 팀원 A |
 | 2026.12.11 | - | 9절 3번: 성공 판정은 우선 거리 조건만, 속도 상한은 설정값으로 꺼 둔 채 구현 | 팀원 A |
+| 2026.12.11 | - | 3.1절: `obs_builder` 구현 위치, 설정 파일(`configs/env.yaml`), NaN·inf 입력 처리 추가 | 팀원 A |

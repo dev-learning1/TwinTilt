@@ -13,6 +13,7 @@ endif()
 # 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp)은 여기에 소스를 추가한다.
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
+  src/obs/obs_builder.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp
