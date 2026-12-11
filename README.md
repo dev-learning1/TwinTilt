@@ -75,7 +75,7 @@ TwinTilt/
 │   │   ├── sim/              #     BFS 거리맵, 다음 경유점 방향
 │   │   ├── obs/              #     관측 계산 (학습·실제 공용)
 │   │   ├── vision/           #     카메라 보정(호모그래피), 공 추적(색 검출 + 칼만 필터)
-│   │   └── control/          #     IK 제어기, FR5 통신(20Hz), 안전 기능
+│   │   └── control/          #     IK 제어기, 안전 기능
 │   ├── apps/                 #   실행 파일: run_real (ONNX 정책 실행), calib
 │   ├── bindings/             #   pybind11 → Python 모듈 twintilt_core
 │   └── tests/                #   GoogleTest
@@ -87,6 +87,7 @@ TwinTilt/
 ├── scripts/                  # train_ppo · train_mappo · evaluate · export_onnx · real_maze_layout(실측 → real.yaml 벽 좌표)
 ├── tests/                    # pytest (C++·Python 결과 일치 시험 포함)
 │
+├── ros/                      # ROS 2: FR5 드라이버 버전 고정(fr5_driver.repos)·설치(setup_fr5_driver.sh·patches/), twintilt_bringup(launch). ws/는 git 제외
 ├── assets/mjcf/              # MuJoCo 모델: maze_board.xml, fr5_dual.xml
 ├── configs/                  # 학습·환경·랜덤화·실제 로봇 설정 (yaml)
 ├── analysis/                 # PPO·MAPPO 비교 분석 노트북, 그래프
@@ -131,6 +132,13 @@ tensorboard --logdir runs
 # 평가 (100회 자동 측정) · 정책 내보내기
 python scripts/evaluate.py --algo ppo --checkpoint <경로>
 python scripts/export_onnx.py --checkpoint <경로> --out <경로>.onnx
+
+# FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
+sudo apt install -y ros-humble-hardware-interface
+ros/setup_fr5_driver.sh                          # 처음 한 번: 공식 드라이버 받기 → patch → 빌드 (ros/ws/)
+source ros/ws/install/setup.bash
+ros2 launch twintilt_bringup fr5_dual.launch.py   # /robot1, /robot2 (IP는 configs/real.yaml)
+ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
 
 # 실제 로봇 (비상정지 버튼 대기 필수)
 ./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx
@@ -182,7 +190,7 @@ python -m pytest -q tests
 | 하드웨어 | - | 미로판·손잡이 제작 |
 | 강화학습 | 단일 정책 PPO, 커리큘럼 스케줄러 | MAPPO, 도메인 랜덤화, 학습 기록 |
 | 개선 실험 | 보상 계수, 커리큘럼 단계 | critic 입력, 파라미터 공유 여부 |
-| 실제 로봇 | 카메라 보정·공 추적, 정책 실행 노드 | IK 제어기, FR5 통신, 안전 기능 |
+| 실제 로봇 | 카메라 보정·공 추적, 정책 실행 노드, FR5 통신 | IK 제어기, 안전 기능 |
 | 평가·결과 | 자동 평가 스크립트, PPO 결과·데모 영상 | 비교 분석·그래프, MAPPO 결과 |
 
 ## 협업 규칙

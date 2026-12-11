@@ -1,0 +1,66 @@
+diff --git a/fairino_hardware_v3_9_7/src/CNDE_thread.cpp b/fairino_hardware_v3_9_7/src/CNDE_thread.cpp
+index 6ed2f6a..a5b16fc 100644
+--- a/fairino_hardware_v3_9_7/src/CNDE_thread.cpp
++++ b/fairino_hardware_v3_9_7/src/CNDE_thread.cpp
+@@ -1,5 +1,7 @@
+ #include "fairino_hardware/CNDE_thread.hpp"
+ #include <iostream>
++#include <algorithm>
++#include <string>
+ #include "fairino_hardware/global_val_def.hpp"
+ 
+ #define LOGGER_NAME "CNDE_state_thread"
+@@ -10,7 +12,8 @@
+  */
+ CNDE_recv_thread::CNDE_recv_thread(const std::string node_name):rclcpp::Node(node_name){
+     using namespace std::chrono_literals;
+-    _controller_ip = CONTROLLER_IP;//控制器默认ip地址
++    // TwinTilt: 로봇 IP를 파라미터로 받는다 (command_server와 같은 이름 robot_ip)
++    _controller_ip = this->declare_parameter<std::string>("robot_ip", CONTROLLER_IP);
+ 
+     //创建套字
+     _socketfd1 = socket(AF_INET,SOCK_DGRAM,0);//使用UDP通讯
+@@ -59,8 +62,11 @@ CNDE_recv_thread::CNDE_recv_thread(const std::string node_name):rclcpp::Node(nod
+         sendto(_socketfd1,start_buf,8,0,(struct sockaddr*)udp_client1,sizeof(struct sockaddr));
+ 
+         /*创建共享内存空间，用于发布topic消息的同时，把数据结构也塞入共享内存中*/
+-        _shm_fd = shm_open("fairino_nonrt_state_data",O_CREAT|O_RDWR,0777);
+-        _sem = sem_open("/sem_nonrt_state_data",O_CREAT,0666,1);//创建信号量
++        // TwinTilt: 로봇마다 다른 이름을 쓴다. 같은 이름이면 두 드라이버가 같은 공유 메모리를 덮어쓴다
++        std::string shm_suffix = _controller_ip;
++        std::replace(shm_suffix.begin(), shm_suffix.end(), '.', '_');
++        _shm_fd = shm_open(("fairino_nonrt_state_data_" + shm_suffix).c_str(),O_CREAT|O_RDWR,0777);
++        _sem = sem_open(("/sem_nonrt_state_data_" + shm_suffix).c_str(),O_CREAT,0666,1);//创建信号量
+         if(_sem == SEM_FAILED){
+             RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),"sem create failed");
+         }
+diff --git a/fairino_hardware_v3_9_7/src/command_server.cpp b/fairino_hardware_v3_9_7/src/command_server.cpp
+index c793c2a..f4f99c0 100644
+--- a/fairino_hardware_v3_9_7/src/command_server.cpp
++++ b/fairino_hardware_v3_9_7/src/command_server.cpp
+@@ -206,8 +206,9 @@ robot_command_thread::robot_command_thread(const std::string node_name):rclcpp::
+     /*********************************************************************************************/
+ 
+     /********************************尝试使用SDK库连接机械臂******************************************/
+-    _controller_ip = CONTROLLER_IP;//控制器默认ip地址
+-    RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),"Robot ip:%s",CONTROLLER_IP);
++    // TwinTilt: 로봇 2대를 한 PC에서 띄우기 위해 IP를 파라미터로 받는다 (기본값은 원래 CONTROLLER_IP)
++    _controller_ip = this->declare_parameter<std::string>("robot_ip", CONTROLLER_IP);
++    RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),"Robot ip:%s",_controller_ip.c_str());
+ 
+     //打印输出版本信息及其他前置信息
+     RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),msgout[msg_id(hello)]);
+@@ -11957,11 +11958,11 @@ void robot_command_thread::_state_recv_callback(){
+ void robot_command_thread::_ping_recv_callback(){
+     auto msg = robot_feedback_msg();
+     static ROBOT_STATE_PKG ctrl_state;
+-    bool current_ping_status = _check_ping("192.168.58.2");
++    bool current_ping_status = _check_ping(_controller_ip);
+     int state;
+     int tmpres = _ptr_robot->GetSDKComState(&state);
+     if((!current_ping_status) || (state != 0)){
+-        RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),"192.168.58.2 is error: error_code=%d",state);
++        RCLCPP_INFO(rclcpp::get_logger(LOGGER_NAME),"%s is error: error_code=%d",_controller_ip.c_str(),state);
+         msg.reconnect_flag = 1;
+         _state_publisher->publish(msg);
+         
