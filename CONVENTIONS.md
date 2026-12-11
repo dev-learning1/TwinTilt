@@ -4,7 +4,7 @@
 > 커밋 메시지·Git 규칙은 [`COMMIT_RULES.md`](./COMMIT_RULES.md)를 본다. 규칙을 바꾸려면 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 6절 절차를 따른다.
 > 리포: [`DTRos2/TwinTilt`](https://github.com/DTRos2/TwinTilt)
 > 기간: **2026.12.9 ~ 2026.12.31** (관문 일정은 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 4절)
-> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
+> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 드라이버) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
 
 ---
 
@@ -61,7 +61,7 @@
 | 13 | 카메라 보정 | **C++** | `core/src/vision/calib.cpp` | - |
 | 14 | 공 추적 | **C++** | `core/src/vision/ball_tracker.cpp` | - (실시간 루프) |
 | 15 | IK 제어기 | **C++** | `core/src/control/ik_controller.cpp` | - (실시간 루프) |
-| 16 | FR5 통신 | **C++** | `core/src/control/fr5_driver.cpp` | - (FR5 C++ SDK) |
+| 16 | FR5 통신 | **C++** (Fairino 공식 ROS 2 드라이버) | `ros/` (`fr5_driver.repos`, `setup_fr5_driver.sh`, `patches/`, `twintilt_bringup/`) | - (공식 드라이버 `frcobot_ros2`를 고정 커밋으로 받아 patch해 쓴다. 리포에는 patch와 launch만 둔다. 12.11 변경) |
 | 17 | 안전 기능 | **C++** | `core/src/control/safety.cpp` | - (실제 로봇 명령 경로) |
 | 18 | 정책 실행 노드 | **C++** | `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론) |
 | - | 정책 내보내기 | Python | `scripts/export_onnx.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환 |
@@ -205,6 +205,7 @@ git branch -d feature/cce-distance-map
 | 제외 | 체크포인트(`*.zip`(SB3), `*.pt`, `*.pth`, `*.ckpt`, `*.onnx`), VecNormalize 통계(`*.pkl`), `checkpoints/` | 용량이 크다. 관문·최종 정책은 Release에 첨부 |
 | 제외 | 녹화 영상(`*.mp4`, `*.avi`, `*.mkv`), `recordings/` | 측면 웹캠·시뮬레이션 녹화. 용량이 크다. 공유 드라이브에 보관 |
 | 제외 | 장비별 설정(`configs/local/`, `*.local.yaml`), 카메라 보정 결과(`calib_*.json`) | 카메라 위치·조명·PC마다 다시 잡는다. `calib` 도구로 만든다 |
+| 제외 | FR5 ROS 2 드라이버 작업공간(`ros/ws/`) | `ros/setup_fr5_driver.sh`가 공식 드라이버를 받아 patch하고 빌드한다 |
 | 제외 | `MUJOCO_LOG.TXT`, `.ipynb_checkpoints/` | 실행 중 생기는 로컬 산출물 |
 | 제외 | `.vscode/`, `.idea/`, `.cache/`(clangd), `.env` | 개인 환경 설정·비밀정보 |
 
@@ -216,7 +217,7 @@ git branch -d feature/cce-distance-map
 
 | 항목 | 규칙 |
 |---|---|
-| FR5 IP·네트워크 | 두 FR5는 IP가 기본값(`192.168.58.2`)으로 같고 PC의 LAN 포트로 구분한다. IP와 포트(인터페이스) 매핑은 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/`)에 둔다 |
+| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). ROS 2 드라이버를 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분해 띄운다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇에는 한 PC의 드라이버만 붙인다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
 | 카메라 장치 | 장치 번호(`/dev/video0`)를 하드코딩하지 않고 설정 파일이나 인자로 받는다 |
 | 경로 | 모델·체크포인트·로그 출력 경로, 외부 SDK 경로는 인자·설정·CMake 변수로 받는다. 계정 경로(`/home/<이름>/...`)를 소스에 쓰지 않는다 |
 | 새 설정 추가 시 | `configs/*.example.yaml`을 함께 갱신하고 README 실행 절차에 반영한다 |
@@ -298,6 +299,7 @@ git branch -d feature/cce-distance-map
 | `twintilt/` | Python 패키지: `sim/`(미로 생성기), `envs/`(Gymnasium·PettingZoo 환경, 보상, 랜덤화), `rl/`(커리큘럼, 학습 기록, MAPPO) | Python |
 | `scripts/` | Python 실행 진입점: `train_ppo.py`, `train_mappo.py`, `evaluate.py`, `export_onnx.py` | Python |
 | `tests/` | pytest 시험 (바인딩 결과 일치 시험 포함) | Python |
+| `ros/` | ROS 2: FR5 드라이버 버전 고정(`fr5_driver.repos`, vcstool 형식)·설치 스크립트·patch(`setup_fr5_driver.sh`, `patches/`), 실행 패키지 `twintilt_bringup`(launch). 작업공간 `ros/ws/`는 git 제외 | Bash, Python(launch) |
 | `assets/` | MuJoCo 모델(`mjcf/maze_board.xml`, `mjcf/fr5_dual.xml`, 메시) | MJCF |
 | `configs/` | 학습·환경·랜덤화·실제 로봇 설정 | YAML |
 | `analysis/` | 비교 분석 노트북, 그래프 | Python |

@@ -52,7 +52,7 @@
 | `ppo` | 단일 정책 학습 (`scripts/train_ppo.py`, `configs/ppo*.yaml`) | 8 |
 | `mappo` | MAPPO 구현·학습 (`twintilt/rl/mappo/`, `scripts/train_mappo.py`, `configs/mappo*.yaml`) | 9 |
 | `vision` | `core/src/vision/` (카메라 보정, 공 추적), `core/apps/calib` | 13, 14 |
-| `control` | `core/src/control/` (IK 제어기, FR5 통신, 안전 기능) | 15~17 |
+| `control` | `core/src/control/` (IK 제어기, 안전 기능), `ros/` (FR5 ROS 2 드라이버 patch·launch) | 15~17 |
 | `real` | 실제 로봇 통합 (`core/apps/run_real.cpp`, `scripts/export_onnx.py`, `configs/real.yaml`) | 18 |
 | `eval` | 평가·분석 (`scripts/evaluate.py`, `analysis/`) | 19, 20 |
 | `hw` | `hardware/` (3D 프린팅 부품, 미로판·마커 도면) | - |
