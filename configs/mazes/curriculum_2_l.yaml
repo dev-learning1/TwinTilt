@@ -1,0 +1,17 @@
+# 커리큘럼 단계 2: L자 경로. 왼쪽 외벽에서 판 가운데(y=0)를 가로질러 x=0.060 m까지 뻗은 벽 1개.
+# 공은 오른쪽 위 출발점에서 벽 끝(오른쪽 외벽까지 빈 폭 88.5 mm)을 돌아 내려간 뒤 왼쪽 아래 출구로 간다
+# twintilt/sim/maze_gen.py가 만든 파일이다 (python -m twintilt.sim.maze_gen --write). 손으로 고치지 않는다.
+# 형식: docs/obs_spec.md 2절. 판·벽·공 값은 real.yaml에서 가져온다. 값을 바꾸면 ENV_VERSION을 올린다.
+
+name: curriculum_2_l
+board_size_m: [0.300, 0.293]
+outer_wall_height_m: 0.050
+inner_wall_height_m: 0.035
+wall_thickness_m: 0.003
+ball_radius_m: 0.020
+ball_mass_kg: 0.0027
+start_m: [0.1208, 0.1100]
+exit_m: [-0.1240, -0.1125]
+exit_radius_m: 0.021
+walls_m:  # 내부 벽 선분 [x1, y1, x2, y2] (벽 중심선). 1개
+  - [-0.1500, 0.0000, 0.0600, 0.0000]
