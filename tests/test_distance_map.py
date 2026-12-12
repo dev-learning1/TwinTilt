@@ -60,6 +60,47 @@ def test_real_matches_python_path_field(real_maze, real_map):
     assert np.max(np.abs(diffs)) < 0.005
 
 
+MAZE_NAMES = ["curriculum_1_empty", "curriculum_2_l", "real"]
+
+
+@pytest.fixture(scope="module", params=MAZE_NAMES)
+def named_map(request):
+    maze = load_maze(MAZE_DIR / f"{request.param}.yaml")
+    return maze, make_distance_map(maze)
+
+
+def test_connected_and_close_to_python_from_start(named_map):
+    """커리큘럼 1·2단계와 실제 미로 모두 출발점에서 출구까지 이어진다."""
+    maze, distance_map = named_map
+    field = _PathField(maze)
+    path = distance_map.query(maze.start_m).path_dist_m
+    assert path == pytest.approx(field.dist[field.cell(maze.start_m)], abs=0.005)
+
+
+def test_empty_maze_direction_matches_straight_query():
+    """벽이 없으면 방향이 EmptyBoardPathQuery(출구 직선)와 1.5° 안에서 같다."""
+    maze = load_maze(MAZE_DIR / "curriculum_1_empty.yaml")
+    distance_map = make_distance_map(maze)
+    straight = twintilt_core.testing.EmptyBoardPathQuery(maze.exit_m, 1.0)
+    rng = np.random.default_rng(1)
+    for pos in rng.uniform([-0.128, -0.125], [0.128, 0.125], (500, 2)):
+        cos = distance_map.query(pos).waypoint_dir @ straight.query(pos).waypoint_dir
+        assert cos > math.cos(math.radians(1.5)), pos
+
+
+def test_path_dist_observation_stays_in_unit_range(named_map):
+    maze, distance_map = named_map
+    env_config = load_env_config(REPO_ROOT / "configs" / "env.yaml")
+    builder = twintilt_core.ObsBuilder(
+        make_obs_config(env_config, maze.board_size_m), distance_map
+    )
+    rng = np.random.default_rng(2)
+    for pos in rng.uniform([-0.150, -0.1465], [0.150, 0.1465], (500, 2)):
+        obs = builder.build(pos, [0.0, 0.0])
+        assert np.isfinite(obs).all()
+        assert 0.0 <= obs[10] <= 1.0
+
+
 def test_plugs_into_obs_builder(real_maze, real_map):
     env_config = load_env_config(REPO_ROOT / "configs" / "env.yaml")
     builder = twintilt_core.ObsBuilder(

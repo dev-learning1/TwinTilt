@@ -9,3 +9,8 @@ add_executable(twintilt_core_tests
 )
 target_link_libraries(twintilt_core_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
 gtest_discover_tests(twintilt_core_tests)
+
+# operator new를 바꿔 할당 횟수를 세므로 따로 빌드한다
+add_executable(twintilt_alloc_tests test_distance_map_alloc.cpp)
+target_link_libraries(twintilt_alloc_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
+gtest_discover_tests(twintilt_alloc_tests)

@@ -49,9 +49,12 @@ class DistanceMap final : public PathQuery {
   // d_max: 갈 수 있는 칸들의 경로 거리 최댓값 [m]
   double MaxPathDistM() const noexcept override { return max_path_dist_m_; }
 
+  // 시야 제한 앞보기로 정한 경유점 [m] (obs_spec 3.2.2절). 시험·확인용이며, 관측은 Query를 쓴다.
+  // 출구 30mm 안에서 출구 중심을 향하는 처리는 Query가 한다
+  Eigen::Vector2d WaypointM(const Eigen::Vector2d& ball_pos_m) const noexcept;
+
  private:
   void BuildDistances(const std::vector<std::uint8_t>& blocked);
-  void BuildNextCells();
   void BuildNearestCells();
 
   int Index(int ix, int iy) const noexcept { return iy * nx_ + ix; }
@@ -63,8 +66,9 @@ class DistanceMap final : public PathQuery {
   double InterpolatedDistM(const Eigen::Vector2d& pos_m) const noexcept;
   // 두 점을 잇는 선분이 갈 수 있는 칸만 지나는지
   bool IsVisible(const Eigen::Vector2d& from_m, const Eigen::Vector2d& to_m) const noexcept;
-  // 시야 제한 앞보기로 정한 경유점 [m] (obs_spec 3.2.2절)
-  Eigen::Vector2d WaypointM(const Eigen::Vector2d& pos_m) const noexcept;
+  // 최단 경로의 다음 칸. 여러 개면 line_start_m에서 출구로 그은 직선에 가까운 칸. 없으면 자기 자신
+  int NextCell(int cell, const Eigen::Vector2d& line_start_m) const noexcept;
+  Eigen::Vector2d ClampToBoard(const Eigen::Vector2d& pos_m) const noexcept;
 
   DistanceMapConfig config_;
   Eigen::Vector2d half_size_m_;
@@ -73,7 +77,6 @@ class DistanceMap final : public PathQuery {
   int ny_ = 0;
   double max_path_dist_m_ = 0.0;
   std::vector<double> dist_m_;         // 칸에서 출구까지 거리. 갈 수 없는 칸은 inf
-  std::vector<std::int32_t> next_;     // 거리가 가장 많이 줄어드는 이웃 칸. 출구 칸은 자기 자신
   std::vector<std::int32_t> nearest_;  // 가장 가까운 갈 수 있는 칸
 };
 
