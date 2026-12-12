@@ -14,7 +14,7 @@
 ## TS-SIM-01: `waypoint_dir`이 출구 방향과 어긋남
 
 - 날짜: 2026.12.12
-- 심각도 / 상태: MAJOR / RESOLVED (`fix/cce-waypoint-direction`, `dev` 병합 전)
+- 심각도 / 상태: MAJOR / RESOLVED (`fix/cce-waypoint-direction`, PR #12로 `dev` 병합 완료)
 - 증상: `curriculum_1_empty`에서 출구로부터 30mm 넘게 떨어진 칸의 방향이 직선 방향과 중앙값 11.8°, 최대 37.1° 달랐다. 10°를 넘는 칸이 56%였다.
 - 원인 (확인됨): 8방향 격자에는 길이가 같은 최단 경로가 여럿인데, 거리가 가장 작은 이웃을 골라 대각선부터 가는 경로를 따라갔다. 그 경로 위의 50mm 앞 점을 향해 방향이 틀어졌다.
 - 놓친 이유: 빈 판 시험이 `path_dist`만 비교하고 방향은 비교하지 않았다.
