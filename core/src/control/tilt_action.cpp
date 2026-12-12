@@ -1,26 +1,15 @@
 #include "twintilt/control/tilt_action.hpp"
 
 #include <cmath>
-#include <stdexcept>
+
+#include "twintilt/check.hpp"
 
 namespace twintilt::control {
 
-namespace {
-
-bool IsPositiveFinite(double v) { return std::isfinite(v) && v > 0.0; }
-
-}  // namespace
-
 void ValidateTiltActionConfig(const TiltActionConfig& config) {
-  if (!IsPositiveFinite(config.max_step_tilt_rad)) {
-    throw std::invalid_argument("TiltActionConfig: max_step_tilt_rad가 유한한 양수가 아닙니다");
-  }
-  if (!IsPositiveFinite(config.max_tilt_rad)) {
-    throw std::invalid_argument("TiltActionConfig: max_tilt_rad가 유한한 양수가 아닙니다");
-  }
-  if (!IsPositiveFinite(config.handle_span_m)) {
-    throw std::invalid_argument("TiltActionConfig: handle_span_m이 유한한 양수가 아닙니다");
-  }
+  RequirePositiveFinite("TiltActionConfig.max_step_tilt_rad", config.max_step_tilt_rad);
+  RequirePositiveFinite("TiltActionConfig.max_tilt_rad", config.max_tilt_rad);
+  RequirePositiveFinite("TiltActionConfig.handle_span_m", config.handle_span_m);
 }
 
 std::optional<HandleDelta> HandleDeltaFromAction(const TiltAction& action,
