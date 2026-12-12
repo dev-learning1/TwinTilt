@@ -21,7 +21,7 @@ import torch
 from twintilt.envs.core import ENV_YAML, REWARD_YAML
 from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
 from twintilt.envs.obs import load_env_config
-from twintilt.envs.reward import load_reward_config
+from twintilt.envs.reward import RewardConfig, load_reward_config
 from twintilt.rl.logger import RunLogger, load_logger_config
 from twintilt.rl.mappo.config import load_mappo_config
 from twintilt.rl.mappo.evaluate import evaluate
@@ -75,10 +75,21 @@ class SpeedRecordingEnv(MazeTiltMultiEnv):
         return result
 
 
+def make_reward_config(args: argparse.Namespace) -> RewardConfig:
+    """reward.yaml에서 --smooth-coef(λ)만 바꾼 보상 설정. 평가 명령에는 λ가 없다."""
+    config = load_reward_config(REWARD_YAML)
+    smooth_coef = getattr(args, "smooth_coef", None)
+    if smooth_coef is None:
+        return config
+    return dataclasses.replace(config, smooth_coef=smooth_coef)
+
+
 def make_env(args: argparse.Namespace) -> SpeedRecordingEnv:
     config = load_env_config(ENV_YAML)
     config["episode"]["success_max_speed_mps"] = args.speed_cap
-    env = SpeedRecordingEnv(curriculum_maze(args.stage), config)
+    env = SpeedRecordingEnv(
+        curriculum_maze(args.stage), config, make_reward_config(args)
+    )
     apply_wall(env.core.model, args.stiffness, args.damping, args.timestep)
     env.core.n_substeps = round(env.core.control_period_sec / args.timestep)
     return env
@@ -165,7 +176,7 @@ def train(args: argparse.Namespace) -> None:
         "seed": args.seed,
         "mappo": config.to_dict(),
         "env": env_config,
-        "reward": dataclasses.asdict(load_reward_config(REWARD_YAML)),
+        "reward": dataclasses.asdict(make_reward_config(args)),
         "experiment_override": {
             "wall_stiffness": args.stiffness,
             "wall_damping": args.damping,
@@ -212,6 +223,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--exp-id", required=True)
     p.add_argument("--total-steps", type=int)
+    p.add_argument(
+        "--smooth-coef", type=float, help="부드러움 감점 λ (reward.yaml 대신)"
+    )
     p.add_argument("--root", default=REPO_ROOT / "runs" / "experiment_bouncy")
     p.set_defaults(run=train)
     args = parser.parse_args()
