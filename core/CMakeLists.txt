@@ -10,11 +10,12 @@ if(TWINTILT_WERROR)
 endif()
 
 # 학습(바인딩)과 실제 로봇(run_real)이 함께 쓰는 C++ 본체.
-# 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp)은 여기에 소스를 추가한다.
+# 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp), 행동 변환(control/tilt_action.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
   src/sim/distance_map.cpp
+  src/control/tilt_action.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp

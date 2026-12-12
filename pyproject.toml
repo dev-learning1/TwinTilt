@@ -14,8 +14,10 @@ description = "TwinTilt: 두 FR5 협동 미로판 강화학습"
 requires-python = "==3.10.*"
 # 버전 고정은 두 사람 환경을 맞춘 뒤 정한다 (CONVENTIONS.md 2절)
 dependencies = [
+  "gymnasium",  # 관측·행동 공간 (env_single, env_multi)
   "mujoco",
   "numpy",
+  "pettingzoo",  # 멀티에이전트 환경 (env_multi)
   "PyYAML",
 ]
 
