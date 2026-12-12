@@ -14,8 +14,14 @@ from typing import Any
 import twintilt_core
 import yaml
 
-ENV_CONFIG_KEYS = {"control_period_sec", "max_tilt_deg", "obs"}
-OBS_CONFIG_KEYS = {"ball_vel_scale_mps", "tilt_rate_scale_deg_per_sec"}
+ENV_CONFIG_KEYS = {"control_period_sec", "max_tilt_deg", "obs", "action", "episode"}
+# 하위 표마다 있어야 하는 키
+SECTION_KEYS = {
+    "obs": {"ball_vel_scale_mps", "tilt_rate_scale_deg_per_sec"},
+    "action": {"max_step_tilt_deg", "handle_span_m"},
+    "episode": {"max_steps", "start_noise_m", "success_max_speed_mps"},
+}
+OBS_CONFIG_KEYS = SECTION_KEYS["obs"]
 
 
 def load_env_config(path: str | Path) -> dict[str, Any]:
@@ -25,8 +31,9 @@ def load_env_config(path: str | Path) -> dict[str, Any]:
         raise ValueError(
             f"{path}: 최상위 키가 {sorted(ENV_CONFIG_KEYS)}와 같아야 합니다"
         )
-    if not isinstance(data["obs"], dict) or set(data["obs"]) != OBS_CONFIG_KEYS:
-        raise ValueError(f"{path}: obs 키가 {sorted(OBS_CONFIG_KEYS)}와 같아야 합니다")
+    for section, keys in SECTION_KEYS.items():
+        if not isinstance(data[section], dict) or set(data[section]) != keys:
+            raise ValueError(f"{path}: {section} 키가 {sorted(keys)}와 같아야 합니다")
     return data
 
 
