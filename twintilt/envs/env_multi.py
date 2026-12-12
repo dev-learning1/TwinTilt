@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
+import twintilt_core
 from gymnasium import spaces
 from pettingzoo import ParallelEnv
 
@@ -24,7 +25,7 @@ from twintilt.envs.reward import RewardConfig
 from twintilt.sim.maze_model import Maze
 
 AGENTS = ("arm_l", "arm_r")
-OBS_DIM = 11
+OBS_DIM = twintilt_core.OBS_DIM
 ACTION_DIM_PER_AGENT = 2
 STATE_DIM = OBS_DIM + ACTION_DIM_PER_AGENT * len(AGENTS)
 
@@ -68,8 +69,6 @@ class MazeTiltMultiEnv(ParallelEnv):
         self._rng = np.random.default_rng()
         self._obs = np.zeros(OBS_DIM, np.float32)
         self._last_action = np.zeros(ACTION_DIM_PER_AGENT * len(AGENTS), np.float32)
-        self._renderer = None
-        self._renderer_model = None
 
     def observation_space(self, agent: str) -> spaces.Box:
         return self._observation_spaces[agent]
@@ -89,8 +88,6 @@ class MazeTiltMultiEnv(ParallelEnv):
         self.agents = list(self.possible_agents)
         self._obs = obs
         self._last_action[:] = 0.0
-        if self._renderer is not None and self._renderer_model is not self.core.model:
-            self._close_renderer()
         return self._per_agent_obs(self.agents), {a: dict(info) for a in self.agents}
 
     def step(self, actions: dict[str, np.ndarray]):
@@ -126,26 +123,14 @@ class MazeTiltMultiEnv(ParallelEnv):
         return np.concatenate([self._obs, self._last_action]).astype(np.float32)
 
     def render(self) -> np.ndarray | None:
-        """천장 카메라(`top`) 영상 (H, W, 3) uint8. OpenGL(EGL·OSMesa)이 필요하다."""
+        """천장 카메라 영상 (MazeTiltCore.render_rgb). render_mode가 없으면 None."""
         if self.render_mode is None:
             return None
-        import mujoco
-
-        if self._renderer is None:
-            self._renderer = mujoco.Renderer(self.core.model, 480, 480)
-            self._renderer_model = self.core.model
-        self._renderer.update_scene(self.core.data, camera="top")
-        return self._renderer.render()
+        return self.core.render_rgb()
 
     def close(self) -> None:
-        self._close_renderer()
+        self.core.close()
 
     def _per_agent_obs(self, agents: list[str]) -> dict[str, np.ndarray]:
         # 두 에이전트가 같은 관측을 받는다. 한쪽을 고쳐도 다른 쪽이 바뀌지 않게 복사한다
         return {a: self._obs.copy() for a in agents}
-
-    def _close_renderer(self) -> None:
-        if self._renderer is not None:
-            self._renderer.close()
-            self._renderer = None
-            self._renderer_model = None

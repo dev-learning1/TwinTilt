@@ -48,6 +48,9 @@ DEFAULT_MAZE_YAML = REPO_ROOT / "configs" / "mazes" / "curriculum_1_empty.yaml"
 # 공 중심이 판 안쪽 경계에서 이만큼 더 나가거나 바닥 아래로 내려가면 판 밖으로 본다 [m] (obs_spec 6절)
 OFF_BOARD_MARGIN_M = 0.010
 
+RENDER_CAMERA = "top"
+RENDER_SIZE_PX = 480
+
 PITCH_JOINT = "gimbal_pitch"
 ROLL_JOINT = "gimbal_roll"
 PITCH_ACTUATOR = "pitch"
@@ -147,6 +150,7 @@ class MazeTiltCore:
         self.distance_map: twintilt_core.DistanceMap | None = None
         self.obs_builder: twintilt_core.ObsBuilder | None = None
         self.n_substeps = 0
+        self._renderer: mujoco.Renderer | None = None
         self._set_maze(_as_maze(maze))
 
         self.step_count = 0
@@ -257,9 +261,25 @@ class MazeTiltCore:
         vel = self.data.joint("ball_free").qvel[:3]
         return (site.xmat.reshape(3, 3).T @ vel)[:2].copy()
 
+    # ── 화면 ────────────────────────────────────────────────────
+
+    def render_rgb(self) -> np.ndarray:
+        """천장 카메라(`top`) 영상 (H, W, 3) uint8. OpenGL(EGL·OSMesa)이 필요하다."""
+        if self._renderer is None:
+            self._renderer = mujoco.Renderer(self.model, RENDER_SIZE_PX, RENDER_SIZE_PX)
+        self._renderer.update_scene(self.data, camera=RENDER_CAMERA)
+        return self._renderer.render()
+
+    def close(self) -> None:
+        """렌더러를 닫는다. 다시 render_rgb를 부르면 새로 만든다."""
+        if self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
+
     # ── 내부 ────────────────────────────────────────────────────
 
     def _set_maze(self, maze: Maze) -> None:
+        self.close()  # 렌더러는 모델에 묶여 있어 미로가 바뀌면 새로 만든다
         self.maze = maze
         self.model = build_model(maze)
         self.data = mujoco.MjData(self.model)
