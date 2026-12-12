@@ -1,0 +1,45 @@
+// Query가 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간 루프)
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <new>
+
+#include "twintilt/sim/distance_map.hpp"
+
+namespace {
+long g_allocations = 0;
+}  // namespace
+
+void* operator new(std::size_t size) {
+  ++g_allocations;
+  if (void* memory = std::malloc(size)) {
+    return memory;
+  }
+  throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
+
+namespace {
+
+TEST(DistanceMapRealtime, QueryDoesNotAllocate) {
+  twintilt::sim::MazeGeometry maze;
+  maze.board_size_m = Eigen::Vector2d(0.300, 0.293);
+  maze.walls_m.emplace_back(-0.05, 0.0, 0.15, 0.0);
+  maze.exit_m = Eigen::Vector2d(0.10, -0.10);
+  maze.wall_thickness_m = 0.003;
+  maze.ball_radius_m = 0.020;
+  const twintilt::sim::DistanceMap map(maze);
+
+  const long before = g_allocations;
+  double sum = 0.0;
+  for (int i = 0; i < 100; ++i) {
+    for (int j = 0; j < 100; ++j) {
+      sum += map.Query(Eigen::Vector2d(-0.16 + i * 0.0032, -0.15 + j * 0.003)).path_dist_m;
+    }
+  }
+  EXPECT_EQ(g_allocations - before, 0);
+  EXPECT_GT(sum, 0.0);
+}
+
+}  // namespace

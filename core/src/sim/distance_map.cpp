@@ -122,7 +122,6 @@ DistanceMap::DistanceMap(const MazeGeometry& maze, const DistanceMapConfig& conf
   }
 
   BuildDistances(blocked);
-  BuildNextCells();
   BuildNearestCells();
 }
 
@@ -167,24 +166,6 @@ void DistanceMap::BuildDistances(const std::vector<std::uint8_t>& blocked) {
   }
   if (max_path_dist_m_ <= 0.0) {
     throw std::invalid_argument("DistanceMap: 출구 칸 말고는 출구로 갈 수 있는 칸이 없습니다");
-  }
-}
-
-void DistanceMap::BuildNextCells() {
-  next_.resize(dist_m_.size());
-  const auto passable = [this](int x, int y) { return Reachable(x, y); };
-  for (int y = 0; y < ny_; ++y) {
-    for (int x = 0; x < nx_; ++x) {
-      int best = Index(x, y);
-      if (Reachable(x, y)) {
-        ForEachNeighbor(x, y, nx_, ny_, passable, [&](int xx, int yy, bool /*diagonal*/) {
-          if (dist_m_[Index(xx, yy)] < dist_m_[best]) {
-            best = Index(xx, yy);
-          }
-        });
-      }
-      next_[Index(x, y)] = best;
-    }
   }
 }
 
@@ -344,7 +325,36 @@ bool DistanceMap::IsVisible(const Eigen::Vector2d& from_m,
   return true;
 }
 
-Eigen::Vector2d DistanceMap::WaypointM(const Eigen::Vector2d& pos_m) const noexcept {
+// 8방향 격자에는 길이가 같은 최단 경로가 여럿이다. 아무거나 고르면 대각선과 직선이 꺾여 경유점
+// 방향이 크게 틀어지므로, 출구로 그은 직선에 가장 가까운 경로를 따라간다
+int DistanceMap::NextCell(int cell, const Eigen::Vector2d& line_start_m) const noexcept {
+  constexpr double kSameLengthEps = 1e-9;  // 더하는 순서에 따른 부동소수점 오차 [m]
+  const Eigen::Vector2d line = exit_m_ - line_start_m;
+  const auto passable = [this](int x, int y) { return Reachable(x, y); };
+  int best = cell;
+  double best_offset = kInf;
+  ForEachNeighbor(cell % nx_, cell / nx_, nx_, ny_, passable, [&](int x, int y, bool diagonal) {
+    const int next = Index(x, y);
+    const double step_m = config_.grid_m * (diagonal ? kSqrt2 : 1.0);
+    if (dist_m_[next] + step_m > dist_m_[cell] + kSameLengthEps) {
+      return;  // 최단 경로가 아니다
+    }
+    const Eigen::Vector2d rel = CellCenterM(next) - line_start_m;
+    const double offset = std::abs(rel.x() * line.y() - rel.y() * line.x());
+    if (offset < best_offset) {
+      best_offset = offset;
+      best = next;
+    }
+  });
+  return best;
+}
+
+Eigen::Vector2d DistanceMap::ClampToBoard(const Eigen::Vector2d& pos_m) const noexcept {
+  return pos_m.cwiseMax(-half_size_m_).cwiseMin(half_size_m_);
+}
+
+Eigen::Vector2d DistanceMap::WaypointM(const Eigen::Vector2d& ball_pos_m) const noexcept {
+  const Eigen::Vector2d pos_m = ClampToBoard(ball_pos_m);
   int cell = CellAt(pos_m);
   // 시야를 재는 시작점. 공이 장애물 칸에 있으면 가장 가까운 갈 수 있는 칸 중심에서 잰다
   Eigen::Vector2d eye_m = pos_m;
@@ -357,8 +367,11 @@ Eigen::Vector2d DistanceMap::WaypointM(const Eigen::Vector2d& pos_m) const noexc
   int size = 0;
   path[size++] = cell;
   double length_m = 0.0;
-  while (size < kMaxLookaheadCells && next_[cell] != cell) {
-    const int next = next_[cell];
+  while (size < kMaxLookaheadCells) {
+    const int next = NextCell(cell, eye_m);
+    if (next == cell) {
+      break;  // 출구 칸
+    }
     const bool diagonal = next % nx_ != cell % nx_ && next / nx_ != cell / nx_;
     length_m += config_.grid_m * (diagonal ? kSqrt2 : 1.0);
     if (length_m > config_.lookahead_m + 1e-12) {
@@ -379,7 +392,7 @@ Eigen::Vector2d DistanceMap::WaypointM(const Eigen::Vector2d& pos_m) const noexc
 }
 
 PathInfo DistanceMap::Query(const Eigen::Vector2d& ball_pos_m) const noexcept {
-  const Eigen::Vector2d pos_m = ball_pos_m.cwiseMax(-half_size_m_).cwiseMin(half_size_m_);
+  const Eigen::Vector2d pos_m = ClampToBoard(ball_pos_m);
   PathInfo info;
   info.path_dist_m = InterpolatedDistM(pos_m);
   const Eigen::Vector2d target_m =

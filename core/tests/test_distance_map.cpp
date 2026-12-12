@@ -3,8 +3,10 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include "twintilt/sim/distance_map.hpp"
+#include "twintilt/testing/empty_board_path_query.hpp"
 
 namespace {
 
@@ -136,5 +138,65 @@ TEST(DistanceMap, RejectsInvalidInput) {
   config.lookahead_m = 10.0;
   EXPECT_THROW(DistanceMap(EmptyBoard(), config), std::invalid_argument);
 }
+
+TEST(DistanceMap, EmptyBoardDirectionMatchesStraightLine) {
+  const MazeGeometry maze = EmptyBoard();
+  const DistanceMap map(maze);
+  const twintilt::testing::EmptyBoardPathQuery straight(maze.exit_m, 1.0);
+  for (double x = -0.125; x <= 0.125; x += 0.0093) {
+    for (double y = -0.120; y <= 0.120; y += 0.0087) {
+      const Eigen::Vector2d pos(x, y);
+      const auto got = map.Query(pos);
+      const auto expected = straight.Query(pos);
+      // 1.5° 이내 (0.5mm 격자, 앞보기 50mm)
+      EXPECT_GT(got.waypoint_dir.dot(expected.waypoint_dir), std::cos(1.5 * 3.14159265 / 180.0))
+          << pos.transpose();
+      // 8방향 거리는 직선보다 최대 8.24% 길다
+      EXPECT_GE(got.path_dist_m, expected.path_dist_m - 0.001) << pos.transpose();
+      EXPECT_LE(got.path_dist_m, expected.path_dist_m * 1.0824 + 0.001) << pos.transpose();
+    }
+  }
+}
+
+TEST(DistanceMap, LooksAheadFiftyMillimetersOnStraightPath) {
+  MazeGeometry maze = EmptyBoard();
+  maze.exit_m = Eigen::Vector2d(0.12025, 0.00025);
+  const DistanceMap map(maze);
+  const Eigen::Vector2d pos(-0.08025, 0.00025);
+  const Eigen::Vector2d ahead = map.WaypointM(pos) - pos;
+  EXPECT_NEAR(ahead.x(), 0.050, 0.001);
+  EXPECT_NEAR(ahead.y(), 0.0, 1e-9);
+}
+
+TEST(DistanceMap, ObstacleCellUsesNearestReachableValue) {
+  MazeGeometry maze = SmallBoard(3, 2, 2);
+  BlockCell(maze, 3, 1, 1);
+  const DistanceMap map(maze, CoarseConfig());
+  // 막힌 칸 안에서 왼쪽으로 치우친 위치: 가장 가까운 빈 칸 값 중 하나와 같아야 한다
+  const double got = map.Query(Center(3, 1, 1)).path_dist_m;
+  bool matches = false;
+  for (const auto& [ix, iy] :
+       {std::pair{0, 1}, std::pair{2, 1}, std::pair{1, 0}, std::pair{1, 2}}) {
+    matches = matches || std::abs(got - map.Query(Center(3, ix, iy)).path_dist_m) < 1e-12;
+  }
+  EXPECT_TRUE(matches) << got;
+}
+
+TEST(DistanceMap, BoardEdgesGiveFiniteValues) {
+  const DistanceMap map(EmptyBoard());
+  EXPECT_GT(map.MaxPathDistM(), 0.0);
+  for (const double x : {-0.150, 0.0, 0.150}) {
+    for (const double y : {-0.1465, 0.0, 0.1465}) {
+      const auto info = map.Query(Eigen::Vector2d(x, y));
+      EXPECT_TRUE(std::isfinite(info.path_dist_m));
+      EXPECT_TRUE(info.waypoint_dir.allFinite());
+    }
+  }
+}
+
+// 20Hz 루프 조건 (CONVENTIONS.md 9.1절). 메모리 할당은 test_distance_map_alloc.cpp에서 본다
+static_assert(
+    noexcept(std::declval<const DistanceMap&>().Query(std::declval<const Eigen::Vector2d&>())));
+static_assert(noexcept(std::declval<const DistanceMap&>().MaxPathDistM()));
 
 }  // namespace
