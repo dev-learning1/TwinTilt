@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 
+#include "twintilt/control/tilt_action.hpp"
 #include "twintilt/obs/obs_builder.hpp"
 #include "twintilt/sim/distance_map.hpp"
 #include "twintilt/sim/path_query.hpp"
@@ -16,6 +17,7 @@
 namespace py = pybind11;
 namespace obs = twintilt::obs;
 namespace sim = twintilt::sim;
+namespace control = twintilt::control;
 
 namespace {
 
@@ -98,12 +100,62 @@ void BindObsBuilder(py::module_& m) {
       .def_property_readonly("config", &obs::ObsBuilder::config);
 }
 
+void BindTiltAction(py::module_& m) {
+  py::class_<control::TiltActionConfig>(
+      m, "TiltActionConfig", "행동 4차원 → 기울기 변화 설정 (docs/obs_spec.md 4절). 단위는 SI")
+      .def(py::init<>())
+      .def_readwrite("max_step_tilt_rad", &control::TiltActionConfig::max_step_tilt_rad)
+      .def_readwrite("max_tilt_rad", &control::TiltActionConfig::max_tilt_rad)
+      .def_readwrite("handle_span_m", &control::TiltActionConfig::handle_span_m);
+
+  m.def("validate_tilt_action_config", &control::ValidateTiltActionConfig, py::arg("config"),
+        "설정값이 유한한 양수가 아니면 ValueError");
+
+  m.def(
+      "delta_tilt_from_action",
+      [](const control::TiltAction& action, const control::TiltActionConfig& config) {
+        const auto delta = control::DeltaTiltFromAction(action, config);
+        if (!delta) {
+          throw py::value_error("행동에 NaN·inf가 있습니다");
+        }
+        return Eigen::Vector2d(*delta);
+      },
+      py::arg("action"), py::arg("config"),
+      "action: (4,) (arm_l 높이, arm_l 손목, arm_r 높이, arm_r 손목) → (2,) (Δθx, Δθy) [rad]");
+
+  m.def(
+      "handle_delta_from_action",
+      [](const control::TiltAction& action, const control::TiltActionConfig& config) {
+        const auto delta = control::HandleDeltaFromAction(action, config);
+        if (!delta) {
+          throw py::value_error("행동에 NaN·inf가 있습니다");
+        }
+        return py::make_tuple(Eigen::Vector2d(delta->height_m), Eigen::Vector2d(delta->wrist_rad));
+      },
+      py::arg("action"), py::arg("config"),
+      "action: (4,) → ((2,) 손잡이 높이 변화 [m], (2,) 손목 회전 변화 [rad]), 순서 (arm_l, arm_r)");
+
+  m.def(
+      "accumulate_tilt_target",
+      [](const Eigen::Vector2d& target_rad, const Eigen::Vector2d& delta_rad,
+         const control::TiltActionConfig& config) {
+        const auto next = control::AccumulateTiltTarget(target_rad, delta_rad, config);
+        if (!next) {
+          throw py::value_error("목표 기울기 또는 변화량에 NaN·inf가 있습니다");
+        }
+        return Eigen::Vector2d(*next);
+      },
+      py::arg("target_rad"), py::arg("delta_rad"), py::arg("config"),
+      "clip(target + delta, ±max_tilt) [rad], 순서 (pitch, roll)");
+}
+
 }  // namespace
 
 PYBIND11_MODULE(twintilt_core, m) {
-  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산)";
+  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환)";
   m.attr("__version__") = twintilt::CoreVersion();
   BindPathQuery(m);
   BindDistanceMap(m);
   BindObsBuilder(m);
+  BindTiltAction(m);
 }
