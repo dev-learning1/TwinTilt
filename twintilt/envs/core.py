@@ -57,6 +57,20 @@ PITCH_ACTUATOR = "pitch"
 ROLL_ACTUATOR = "roll"
 
 
+class InfoKeys:
+    """reset·step이 돌려주는 info의 키. 환경과 학습 기록(twintilt.rl.logger)이 함께 쓴다."""
+
+    STEP = "step"
+    MAZE = "maze"
+    BALL_POS_M = "ball_pos_m"
+    PATH_DIST_M = "path_dist_m"
+    TILT_TARGET_RAD = "tilt_target_rad"
+    IS_SUCCESS = "is_success"
+    BALL_OFF_BOARD = "ball_off_board"  # 생기면 버그 (obs_spec 6절)
+    DELTA_TILT_RAD = "delta_tilt_rad"  # step만
+    REWARD_TERMS = "reward_terms"  # step만
+
+
 @dataclass(frozen=True)
 class EpisodeConfig:
     """configs/env.yaml의 episode 표."""
@@ -245,8 +259,8 @@ class MazeTiltCore:
         )
         self.needs_reset = terminated or truncated
         info = self._info(success=success, off_board=off_board)
-        info["delta_tilt_rad"] = delta
-        info["reward_terms"] = reward
+        info[InfoKeys.DELTA_TILT_RAD] = delta
+        info[InfoKeys.REWARD_TERMS] = reward
         return StepResult(obs, reward, terminated, truncated, info)
 
     # ── 상태 읽기 ───────────────────────────────────────────────
@@ -331,13 +345,13 @@ class MazeTiltCore:
 
     def _info(self, success: bool, off_board: bool) -> dict[str, Any]:
         return {
-            "step": self.step_count,
-            "maze": self.maze.name,
-            "ball_pos_m": self.ball_pos_m.copy(),
-            "path_dist_m": self.path_dist_m,
-            "tilt_target_rad": self.tilt_target_rad.copy(),
-            "is_success": success,
-            "ball_off_board": off_board,  # 생기면 버그 (obs_spec 6절)
+            InfoKeys.STEP: self.step_count,
+            InfoKeys.MAZE: self.maze.name,
+            InfoKeys.BALL_POS_M: self.ball_pos_m.copy(),
+            InfoKeys.PATH_DIST_M: self.path_dist_m,
+            InfoKeys.TILT_TARGET_RAD: self.tilt_target_rad.copy(),
+            InfoKeys.IS_SUCCESS: success,
+            InfoKeys.BALL_OFF_BOARD: off_board,
         }
 
 
