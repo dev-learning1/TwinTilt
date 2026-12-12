@@ -6,10 +6,10 @@
 #include <string>
 #include <utility>
 
+#include "twintilt/check.hpp"
+
 namespace twintilt::obs {
 namespace {
-
-bool IsPositiveFinite(double value) { return std::isfinite(value) && value > 0.0; }
 
 float ClipUnit(double value) { return static_cast<float>(std::clamp(value, -1.0, 1.0)); }
 
@@ -25,10 +25,7 @@ void ValidateObsConfig(const ObsConfig& config) {
       {"control_period_sec", config.control_period_sec},
   };
   for (const auto& [name, value] : values) {
-    if (!IsPositiveFinite(value)) {
-      throw std::invalid_argument(std::string("ObsConfig.") + name +
-                                  "는 유한한 양수여야 합니다: " + std::to_string(value));
-    }
+    RequirePositiveFinite(std::string("ObsConfig.") + name, value);
   }
 }
 

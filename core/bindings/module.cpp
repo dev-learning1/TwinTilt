@@ -2,11 +2,13 @@
 #include <pybind11/eigen.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 
 #include <memory>
 #include <optional>
 
 #include "twintilt/obs/obs_builder.hpp"
+#include "twintilt/sim/distance_map.hpp"
 #include "twintilt/sim/path_query.hpp"
 #include "twintilt/testing/empty_board_path_query.hpp"
 #include "twintilt/version.hpp"
@@ -36,6 +38,30 @@ void BindPathQuery(py::module_& m) {
       testing, "EmptyBoardPathQuery", "벽 없는 판: 경로 거리 = 출구까지 직선 거리")
       .def(py::init<const Eigen::Vector2d&, double>(), py::arg("exit_m"),
            py::arg("max_path_dist_m"));
+}
+
+void BindDistanceMap(py::module_& m) {
+  py::class_<sim::MazeGeometry>(m, "MazeGeometry", "거리맵을 만들 미로 형상. 판 좌표계 [m]")
+      .def(py::init<>())
+      .def_readwrite("board_size_m", &sim::MazeGeometry::board_size_m, "(2,) 판 안쪽 [X, Y] [m]")
+      .def_readwrite(
+          "walls_m", &sim::MazeGeometry::walls_m,
+          "내벽 중심선 (4,) [x1, y1, x2, y2] 목록 [m]. 읽으면 복사본이라 통째로 대입한다")
+      .def_readwrite("exit_m", &sim::MazeGeometry::exit_m, "(2,) 출구 중심 [m]")
+      .def_readwrite("wall_thickness_m", &sim::MazeGeometry::wall_thickness_m)
+      .def_readwrite("ball_radius_m", &sim::MazeGeometry::ball_radius_m);
+
+  py::class_<sim::DistanceMapConfig>(m, "DistanceMapConfig", "거리맵 설정 (obs_spec 3.2절)")
+      .def(py::init<>())
+      .def_readwrite("grid_m", &sim::DistanceMapConfig::grid_m, "격자 간격 [m]")
+      .def_readwrite("lookahead_m", &sim::DistanceMapConfig::lookahead_m, "앞보기 거리 [m]")
+      .def_readwrite("exit_direct_radius_m", &sim::DistanceMapConfig::exit_direct_radius_m,
+                     "이 경로 거리 안에서는 출구 중심을 향한다 [m]");
+
+  py::class_<sim::DistanceMap, sim::PathQuery, std::shared_ptr<sim::DistanceMap>>(
+      m, "DistanceMap", "8방향 다익스트라 거리맵")
+      .def(py::init<const sim::MazeGeometry&, const sim::DistanceMapConfig&>(), py::arg("maze"),
+           py::arg("config") = sim::DistanceMapConfig{});
 }
 
 void BindObsBuilder(py::module_& m) {
@@ -78,5 +104,6 @@ PYBIND11_MODULE(twintilt_core, m) {
   m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산)";
   m.attr("__version__") = twintilt::CoreVersion();
   BindPathQuery(m);
+  BindDistanceMap(m);
   BindObsBuilder(m);
 }

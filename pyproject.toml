@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+  "matplotlib",  # scripts/plot_waypoints.py 확인 그림
   "pytest",
   "ruff",
   "clang-format==23.1.5",  # 버전마다 포맷 결과가 달라 고정한다
