@@ -84,21 +84,35 @@ class RunDirectory:
             raise ValueError(f"exp_id는 폴더 이름 한 개여야 합니다: {exp_id!r}")
         self.path = Path(root) / algo / f"env-v{ENV_VERSION}" / f"{exp_id}_s{int(seed)}"
 
-    def create(self, config: Mapping[str, Any]) -> None:
+    def create(self, config: Mapping[str, Any], resume: bool = False) -> None:
         """폴더를 만들고 config.yaml과 git_rev.txt를 쓴다.
 
         Args:
             config: 그 실행에 쓴 설정. yaml.safe_dump로 쓸 수 있는 값만 담는다.
+            resume: True면 있는 실행을 이어 쓴다. 처음 파일은 두고
+                config_resume<N>.yaml, git_rev_resume<N>.txt를 더한다.
 
         Raises:
-            FileExistsError: 폴더에 파일이 이미 있을 때. 이전 실행 기록을 덮거나 섞지 않는다.
+            FileExistsError: resume이 아닌데 폴더에 파일이 있을 때.
+            FileNotFoundError: resume인데 이어 쓸 실행이 없을 때.
         """
-        if self.path.exists() and any(self.path.iterdir()):
+        suffix = ""
+        if resume:
+            if not (self.path / CONFIG_FILE).is_file():
+                raise FileNotFoundError(f"이어 쓸 실행 폴더가 없습니다: {self.path}")
+            count = len(list(self.path.glob("config_resume*.yaml")))
+            suffix = f"_resume{count + 1}"
+        elif self.path.exists() and any(self.path.iterdir()):
             raise FileExistsError(f"이미 기록이 있는 실행 폴더입니다: {self.path}")
         text = yaml.safe_dump(dict(config), allow_unicode=True, sort_keys=False)
         self.path.mkdir(parents=True, exist_ok=True)
-        (self.path / CONFIG_FILE).write_text(text, encoding="utf-8")
-        (self.path / GIT_REV_FILE).write_text(git_revision() + "\n", encoding="utf-8")
+        for name, content in (
+            (CONFIG_FILE, text),
+            (GIT_REV_FILE, git_revision() + "\n"),
+        ):
+            stem, extension = name.split(".")
+            target = self.path / f"{stem}{suffix}.{extension}"
+            target.write_text(content, encoding="utf-8")
 
 
 def git_revision(repo: str | Path = REPO_ROOT) -> str:
@@ -250,6 +264,7 @@ class RunLogger:
         writer: ScalarWriter | None = None,
         success_window: int = 100,
         flush_every_episodes: int = 10,
+        resume: bool = False,
     ) -> None:
         """
         Args:
@@ -261,6 +276,7 @@ class RunLogger:
             writer: 기록 대상. None이면 실행 폴더에 TensorBoard 파일을 쓴다.
             success_window: train/success_rate에 쓰는 최근 에피소드 수.
             flush_every_episodes: 이만큼의 에피소드마다 파일에 내려쓴다.
+            resume: 있는 실행 폴더를 이어 쓴다. 최근 성공률 창은 새로 시작한다.
         """
         if flush_every_episodes <= 0:
             raise ValueError(
@@ -268,12 +284,17 @@ class RunLogger:
             )
         self._recent_success = RecentMean(success_window)
         self.run_dir = RunDirectory(algo, exp_id, seed, root)
-        self.run_dir.create(config)
+        self.run_dir.create(config, resume)
         self.writer = TensorBoardWriter(self.run_dir.path) if writer is None else writer
         self._flush_every = flush_every_episodes
         self._episode_count = 0
         self._stats: dict[int, EpisodeStats] = {}
         self._closed = False
+
+    @property
+    def success_rate(self) -> float:
+        """최근 success_window개 에피소드의 성공률. 끝난 에피소드가 없으면 nan."""
+        return self._recent_success.mean
 
     def on_step(
         self, info: Mapping[str, Any], global_step: int, env_index: int = 0

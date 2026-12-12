@@ -20,6 +20,7 @@ dependencies = [
   "pettingzoo",  # 멀티에이전트 환경 (env_multi)
   "PyYAML",
   "tensorboard>=2.14",  # 학습 기록 (twintilt/rl/logger.py). 공개 Writer를 쓰므로 torch가 없어도 된다
+  "torch>=2.1",  # MAPPO(twintilt/rl/mappo), PPO. CPU만 쓰면 download.pytorch.org/whl/cpu에서 받으면 가볍다
 ]
 
 [project.optional-dependencies]

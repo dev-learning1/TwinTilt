@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""MAPPO 학습 실행 진입점.
+
+예: python scripts/train_mappo.py --stage 1 --seed 0 --exp-id G1-mappo --total-steps 300000
+이어서: 같은 인자에 --resume (runs/.../checkpoints/last.pt에서 잇는다)
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import time
+
+from twintilt.envs import ENV_VERSION
+from twintilt.envs.core import ENV_YAML, REWARD_YAML
+from twintilt.envs.env_multi import MazeTiltMultiEnv
+from twintilt.envs.obs import load_env_config
+from twintilt.envs.reward import load_reward_config
+from twintilt.rl.logger import RunLogger, Tags, load_logger_config
+from twintilt.rl.mappo.config import load_mappo_config
+from twintilt.rl.mappo.trainer import LAST_CHECKPOINT, MappoTrainer
+from twintilt.sim.maze_gen import curriculum_maze
+from twintilt.sim.maze_model import REPO_ROOT
+
+# 4단계(무작위 미로)는 에피소드마다 미로를 바꾸는 커리큘럼 스케줄러가 필요하다
+STAGES = (1, 2, 3)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--config", default=REPO_ROOT / "configs" / "mappo.yaml")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--exp-id", required=True)
+    parser.add_argument("--stage", type=int, choices=STAGES, default=1)
+    parser.add_argument("--total-steps", type=int, help="yaml의 total_steps 대신")
+    parser.add_argument("--device", default="cpu", help="cpu 또는 cuda")
+    parser.add_argument("--root", default=REPO_ROOT / "runs")
+    parser.add_argument("--resume", action="store_true")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    config = load_mappo_config(args.config)
+    if args.total_steps is not None:
+        config = dataclasses.replace(config, total_steps=args.total_steps)
+    env_config = load_env_config(ENV_YAML)
+    reward_config = load_reward_config(REWARD_YAML)
+    maze = curriculum_maze(args.stage)
+
+    def make_env() -> MazeTiltMultiEnv:
+        return MazeTiltMultiEnv(maze, env_config, reward_config)
+
+    run_config = {
+        "algo": "mappo",
+        "exp_id": args.exp_id,
+        "seed": args.seed,
+        "stage": args.stage,
+        "env_version": ENV_VERSION,
+        "mappo": config.to_dict(),
+        "env": env_config,
+        "reward": dataclasses.asdict(reward_config),
+    }
+    logger_config = load_logger_config(REPO_ROOT / "configs" / "logger.yaml")
+    with RunLogger(
+        "mappo",
+        args.exp_id,
+        args.seed,
+        run_config,
+        root=args.root,
+        resume=args.resume,
+        **logger_config,
+    ) as logger:
+        trainer = MappoTrainer(config, make_env, logger, args.seed, args.device)
+        if args.resume:
+            trainer.load(trainer.checkpoint_dir / LAST_CHECKPOINT)
+        logger.log_scalar(Tags.CURRICULUM_STAGE, args.stage, trainer.global_step)
+        print(f"실행 폴더: {logger.run_dir.path}", flush=True)
+        start_step, start = trainer.global_step, time.perf_counter()
+
+        def progress(step, result) -> None:
+            speed = (step - start_step) / (time.perf_counter() - start)
+            line = (
+                f"step {step:>8}  {speed:6.0f} step/s  "
+                f"train 성공률 {logger.success_rate:.2f}"
+            )
+            if result is not None:
+                line += (
+                    f"  | eval 성공률 {result.success_rate:.2f}  "
+                    f"도달 {result.mean_time_sec:.1f}s  보상 {result.mean_reward:.1f}"
+                )
+            print(line, flush=True)
+
+        try:
+            trainer.train(progress)
+        finally:
+            trainer.close()
+
+
+if __name__ == "__main__":
+    main()
