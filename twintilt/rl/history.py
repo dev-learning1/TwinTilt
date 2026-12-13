@@ -80,14 +80,18 @@ def find_runs(root: str | Path) -> list[Run]:
 def load_run(path: str | Path) -> Run:
     path = Path(path)
     config = yaml.safe_load((path / CONFIG_FILE).read_text(encoding="utf-8"))
+    # 실험 스크립트의 config.yaml에는 algo·exp_id·env_version이 없다. 그때는 폴더 규칙
+    # <algo>/env-v<N>/<exp_id>_s<seed>에서 읽는다 (CONVENTIONS.md 7.5절)
     rev_file = path / GIT_REV_FILE
     return Run(
         path=path,
-        algo=str(config["algo"]),
-        exp_id=str(config["exp_id"]),
+        algo=str(config.get("algo") or path.parent.parent.name),
+        exp_id=str(config.get("exp_id") or path.name.rsplit("_s", 1)[0]),
         seed=int(config["seed"]),
         stage=config.get("stage"),
-        env_version=int(config["env_version"]),
+        env_version=int(
+            config.get("env_version") or path.parent.name.removeprefix("env-v")
+        ),
         config=config,
         git_rev=rev_file.read_text(encoding="utf-8").strip()
         if rev_file.exists()
@@ -114,7 +118,12 @@ def load_scalars(path: str | Path) -> Scalars:
                 series.setdefault(tag, []).append((event.step, value))
                 times.append(event.wall_time)
     return Scalars(
-        {tag: np.array(sorted(points)) for tag, points in series.items()},
+        # step만으로 정렬한다. 병렬 환경은 같은 step에 여러 에피소드가 끝나므로 기록 순서를 지켜야
+        # "마지막 값"이 맞다
+        {
+            tag: np.array(sorted(points, key=lambda point: point[0]))
+            for tag, points in series.items()
+        },
         datetime.fromtimestamp(min(times)) if times else None,
         datetime.fromtimestamp(max(times)) if times else None,
     )
