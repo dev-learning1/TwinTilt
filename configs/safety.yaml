@@ -1,0 +1,10 @@
+# 실제 로봇 안전 한계 (계획서 기능 17, CONVENTIONS.md 7.6절). C++ SafetyConfig 기본값과 같게 둔다.
+# max_tilt_deg만 계획서 값이다. 나머지는 제안값이며 [결정 필요] 실물 시험 후 A·B가 정한다.
+
+control_period_sec: 0.05        # 제어 주기 20 Hz
+max_tilt_deg: 15.0              # 기울기 한계 (계획서 ±15°)
+max_tilt_rate_deg_per_sec: 20.0 # 축마다. 정책의 최대 행동(스텝당 1°)과 같다
+max_hand_speed_mps: 0.10        # 잡는 점(끝점) 속도
+max_joint_speed_deg_per_sec: 60.0  # 정책의 최대 행동에 최대 42.5°/s가 필요하다 (시뮬레이션)
+feedback_timeout_sec: 0.2       # 팔 상태가 이보다 오래 끊기면 정지 (제어 주기 4번)
+start_tolerance_deg: 1.0        # 시작할 때 측정 관절각과 IK 해의 허용 차이

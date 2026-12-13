@@ -7,6 +7,7 @@
 
 #include "twintilt/sim/distance_map.hpp"
 #include "twintilt/testing/empty_board_path_query.hpp"
+#include "twintilt/units.hpp"
 
 namespace {
 
@@ -149,7 +150,7 @@ TEST(DistanceMap, EmptyBoardDirectionMatchesStraightLine) {
       const auto got = map.Query(pos);
       const auto expected = straight.Query(pos);
       // 1.5° 이내 (0.5mm 격자, 앞보기 50mm)
-      EXPECT_GT(got.waypoint_dir.dot(expected.waypoint_dir), std::cos(1.5 * 3.14159265 / 180.0))
+      EXPECT_GT(got.waypoint_dir.dot(expected.waypoint_dir), std::cos(twintilt::DegToRad(1.5)))
           << pos.transpose();
       // 8방향 거리는 직선보다 최대 8.24% 길다
       EXPECT_GE(got.path_dist_m, expected.path_dist_m - 0.001) << pos.transpose();

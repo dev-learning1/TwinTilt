@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "twintilt/control/ik_controller.hpp"
+#include "twintilt/control/safety.hpp"
 #include "twintilt/control/tilt_action.hpp"
 #include "twintilt/obs/obs_builder.hpp"
 #include "twintilt/sim/distance_map.hpp"
@@ -171,7 +172,20 @@ const char* IkStatusName(control::IkStatus status) {
   return "unknown";
 }
 
+// Python의 (2,6) 배열 ↔ DualJoints. 행은 (arm_l, arm_r)
 using JointArray = Eigen::Matrix<double, control::kArmCount, control::kJointCount>;
+
+JointArray ToJointArray(const control::DualJoints& joints) {
+  JointArray out;
+  for (int a = 0; a < control::kArmCount; ++a) {
+    out.row(a) = joints[a].transpose();
+  }
+  return out;
+}
+
+control::DualJoints ToDualJoints(const JointArray& array) {
+  return {array.row(0).transpose(), array.row(1).transpose()};
+}
 
 void BindIkController(py::module_& m) {
   m.def("board_rotation", &control::BoardRotation, py::arg("tilt_rad"),
@@ -208,27 +222,83 @@ void BindIkController(py::module_& m) {
           "solve",
           [](const control::IkController& ik, const Eigen::Vector2d& tilt_rad,
              const JointArray& seed_rad) {
-            const control::DualJoints seed = {seed_rad.row(0).transpose(),
-                                              seed_rad.row(1).transpose()};
-            const control::DualIkResult result = ik.Solve(tilt_rad, seed);
-            JointArray joints;
-            joints.row(0) = result.joints_rad[0].transpose();
-            joints.row(1) = result.joints_rad[1].transpose();
-            return py::make_tuple(IkStatusName(result.status), joints);
+            const control::DualIkResult result = ik.Solve(tilt_rad, ToDualJoints(seed_rad));
+            return py::make_tuple(IkStatusName(result.status), ToJointArray(result.joints_rad));
           },
           py::arg("tilt_rad"), py::arg("seed_rad"),
           "tilt_rad: (pitch, roll), seed_rad: (2,6) 지금 관절각 → (상태, (2,6) 관절각). "
           "상태가 'ok'가 아니면 관절각은 seed_rad 그대로");
 }
 
+const char* StopReasonName(control::StopReason reason) {
+  switch (reason) {
+    case control::StopReason::kNone:
+      return "none";
+    case control::StopReason::kNotStarted:
+      return "not_started";
+    case control::StopReason::kEmergency:
+      return "emergency";
+    case control::StopReason::kCommTimeout:
+      return "comm_timeout";
+    case control::StopReason::kInvalidInput:
+      return "invalid_input";
+    case control::StopReason::kStartPose:
+      return "start_pose";
+    case control::StopReason::kIkFailed:
+      return "ik_failed";
+    case control::StopReason::kSpeedLimit:
+      return "speed_limit";
+  }
+  return "unknown";
+}
+
+void BindSafety(py::module_& m) {
+  py::class_<control::SafetyConfig>(m, "SafetyConfig", "안전 한계 (configs/safety.yaml). 단위는 SI")
+      .def(py::init<>())
+      .def_readwrite("control_period_sec", &control::SafetyConfig::control_period_sec)
+      .def_readwrite("max_tilt_rad", &control::SafetyConfig::max_tilt_rad)
+      .def_readwrite("max_tilt_rate_rad_per_sec", &control::SafetyConfig::max_tilt_rate_rad_per_sec)
+      .def_readwrite("max_hand_speed_mps", &control::SafetyConfig::max_hand_speed_mps)
+      .def_readwrite("max_joint_speed_rad_per_sec",
+                     &control::SafetyConfig::max_joint_speed_rad_per_sec)
+      .def_readwrite("feedback_timeout_sec", &control::SafetyConfig::feedback_timeout_sec)
+      .def_readwrite("start_tolerance_rad", &control::SafetyConfig::start_tolerance_rad);
+
+  py::class_<control::SafetyFilter>(m, "SafetyFilter", "로봇 관절 명령의 유일한 통로 (C++)")
+      .def(py::init<const control::SafetyConfig&, const control::IkControllerConfig&>(),
+           py::arg("config") = control::SafetyConfig{},
+           py::arg("ik_config") = control::DefaultIkControllerConfig())
+      .def("on_feedback", &control::SafetyFilter::OnFeedback, py::arg("arm"), py::arg("joints_rad"),
+           py::arg("now_sec"))
+      .def(
+          "start",
+          [](control::SafetyFilter& safety, const Eigen::Vector2d& tilt_rad, double now_sec) {
+            return StopReasonName(safety.Start(tilt_rad, now_sec));
+          },
+          py::arg("tilt_rad"), py::arg("now_sec"), "→ 정지 이유. 'none'이면 시작됨")
+      .def(
+          "step",
+          [](control::SafetyFilter& safety, const Eigen::Vector2d& target_tilt_rad,
+             double now_sec) {
+            const control::SafetyCommand command = safety.Step(target_tilt_rad, now_sec);
+            return py::make_tuple(StopReasonName(command.stop), command.limited,
+                                  Eigen::Vector2d(command.tilt_rad),
+                                  ToJointArray(command.joints_rad));
+          },
+          py::arg("target_tilt_rad"), py::arg("now_sec"),
+          "→ (정지 이유, 줄였는가, (2,) 명령 기울기, (2,6) 관절각)")
+      .def("emergency_stop", &control::SafetyFilter::EmergencyStop);
+}
+
 }  // namespace
 
 PYBIND11_MODULE(twintilt_core, m) {
-  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK)";
+  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK, 안전 기능)";
   m.attr("__version__") = twintilt::CoreVersion();
   BindPathQuery(m);
   BindDistanceMap(m);
   BindObsBuilder(m);
   BindTiltAction(m);
   BindIkController(m);
+  BindSafety(m);
 }

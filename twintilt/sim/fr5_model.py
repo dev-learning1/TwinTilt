@@ -29,7 +29,9 @@ def build_dual_spec(maze: Maze, xml_path: str | Path = DUAL_ARM_XML) -> mujoco.M
     walls = [(s, maze.outer_wall_height_m) for s in maze.outer_walls_m()]
     walls += [(s, maze.inner_wall_height_m) for s in maze.walls_m]
     for i, (seg, height_m) in enumerate(walls):
-        _add_wall(board, wall_default, f"wall_{i}", seg, maze.wall_thickness_m, height_m)
+        _add_wall(
+            board, wall_default, f"wall_{i}", seg, maze.wall_thickness_m, height_m
+        )
 
     outer_x = maze.board_size_m[0] / 2 + maze.wall_thickness_m
     outer_y = maze.board_size_m[1] / 2 + maze.wall_thickness_m

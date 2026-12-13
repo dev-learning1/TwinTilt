@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "twintilt/sim/path_query.hpp"
+#include "twintilt/units.hpp"
 
 namespace twintilt::obs {
 
@@ -28,9 +29,9 @@ struct ObsConfig {
   // ball_vel 정규화 = 속도 ÷ 이 값, 이후 [-1, 1]로 자름 [m/s]
   double ball_vel_scale_mps = 1.0;
   // tilt 정규화 = 기울기 ÷ 이 값 (자르지 않음) [rad]. 15°
-  double max_tilt_rad = 15.0 * 3.14159265358979323846 / 180.0;
+  double max_tilt_rad = twintilt::DegToRad(15.0);
   // tilt_rate 정규화 = 각속도 ÷ 이 값, 이후 [-1, 1]로 자름 [rad/s]. 20°/s
-  double tilt_rate_scale_rad_per_sec = 20.0 * 3.14159265358979323846 / 180.0;
+  double tilt_rate_scale_rad_per_sec = twintilt::DegToRad(20.0);
   // 차분 간격 = 제어 주기 [s]. 20Hz
   double control_period_sec = 0.05;
 };
