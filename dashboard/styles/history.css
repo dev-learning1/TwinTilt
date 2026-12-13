@@ -1,0 +1,40 @@
+/* 강화학습 기록 페이지 */
+.history { display: flex; flex-direction: column; gap: 16px; max-width: 1680px; margin: 0 auto; padding: 24px; }
+.title-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.title-row .stack { gap: 4px; }
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.title-row p { font-size: 13px; }
+.data-badge { padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 12px; color: var(--soft); }
+
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.panel.card { gap: 4px; }
+.card .progress { height: 6px; margin-top: 4px; }
+.active-run { font-size: 18px; font-weight: 600; }
+
+.history-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.panel.curves { flex: 999 1 640px; min-width: 0; gap: 12px; }
+.curves figure { display: flex; flex-direction: column; gap: 6px; }
+.curves figcaption { font-size: 12px; color: var(--soft); }
+.run-note { padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--soft); }
+.note-name { margin-right: 8px; }
+
+.panel.detail { flex: 1 1 360px; max-width: 100%; gap: 14px; }
+.run-name { font-size: 20px; font-weight: 600; }
+.checkpoints { display: flex; flex-direction: column; gap: 8px; }
+.checkpoint { display: flex; justify-content: space-between; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.pager { align-self: center; }
+.pager .segment { min-width: 36px; }
+.pager .segment:disabled { opacity: 0.35; cursor: default; }
+.chip { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.chip.ok { color: var(--accent); background: rgb(217 227 106 / 12%); }
+.chip.plain { color: var(--soft); background: rgb(207 198 178 / 10%); }
+.chip.error { color: var(--error); background: rgb(255 106 61 / 12%); }
+
+.runs { min-width: 860px; }
+.runs :is(th, td) { padding: 10px; }
+.runs tr.selected > * { background: #24221c; }
+.run-button { min-height: 36px; margin-left: -10px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; font-weight: 600; }
+.run-button[aria-pressed='true'] { color: var(--accent); text-decoration: underline; }
+
+.timeline { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.timeline li { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 2px solid var(--line-strong); font-size: 13px; }

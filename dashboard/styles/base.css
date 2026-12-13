@@ -1,0 +1,119 @@
+/* 두 페이지가 함께 쓰는 색·글꼴·공통 부품 */
+:root {
+  --bg: #12110e;
+  --bg-header: #16150f;
+  --bg-deep: #0c0b09;
+  --surface: #1c1a16;
+  --line: #2e2b24;
+  --line-strong: #4a453b;
+  --ink: #ece6d8;
+  --soft: #cfc6b2;
+  --muted: #a39b89;
+  --stone: #8c8370;
+  --stone-dark: #6e6757;
+  --accent: #d9e36a;
+  --violet: #b49cf5;
+  --warn: #d9a441;
+  --error: #ff6a3d;
+  --mono: 'IBM Plex Mono', monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 'IBM Plex Sans KR', system-ui, sans-serif;
+}
+h1, h2, p, figure, ol { margin: 0; padding: 0; }
+h2 { font-size: 13px; font-weight: 600; }
+strong { font-weight: 600; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* 글자 */
+.mono { font-family: var(--mono); }
+.small { font-size: 12px; }
+.small-text { font-size: 13px; color: var(--soft); }
+.large { font-size: 16px; font-weight: 500; }
+.big { font-size: 26px; font-weight: 600; }
+.regular { font-weight: 400; }
+.unit { margin-left: 4px; font-size: 12px; color: var(--muted); }
+.ink { color: var(--ink); }
+.soft { color: var(--soft); }
+.muted { color: var(--muted); }
+.accent { color: var(--accent); }
+.violet { color: var(--violet); }
+.warn { color: var(--warn); }
+.error { color: var(--error); }
+.fill-ink { fill: var(--ink); }
+.stroke-accent { stroke: var(--accent); }
+.stroke-violet { stroke: var(--violet); }
+
+/* 배치 */
+.stack { display: flex; flex-direction: column; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+/* 머리글 */
+.app-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+  padding: 14px 24px; background: var(--bg-header); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 12px; flex: 1 1 280px; min-width: 0; }
+.brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+/* 버튼 묶음 */
+.segmented {
+  display: flex; gap: 4px; padding: 3px;
+  background: var(--bg-deep); border: 1px solid var(--line); border-radius: 8px;
+}
+.segment {
+  display: flex; align-items: center; min-height: 36px; padding: 0 14px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--soft); font-size: 13px; font-weight: 600;
+}
+.segment:is([aria-current='page'], [aria-pressed='true']) {
+  background: var(--ink); color: var(--bg);
+}
+
+/* 카드 */
+.panel {
+  display: flex; flex-direction: column; gap: 10px; padding: 16px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+}
+.panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.panel-head.center { align-items: center; }
+
+.stats { gap: 12px 16px; }
+.stat-value { font-size: 20px; font-weight: 500; }
+.stats.compact .stat-value { font-size: 15px; }
+.stats.mono .stat-value { font-family: var(--mono); }
+
+.progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--ink); }
+.progress-fill.accent { background: var(--accent); }
+
+/* 표 */
+.table-scroll { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.data-table :is(th, td) { padding: 8px; text-align: left; border-bottom: 1px solid var(--line); }
+.data-table thead th { padding-block: 6px; font-weight: 500; font-size: 12px; color: var(--muted); }
+.data-table .num { text-align: right; }
+.data-table td.num { font-family: var(--mono); }
+
+/* 범례·차트 */
+.legends { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.legend { display: flex; align-items: center; gap: 6px; }
+.line-key { width: 16px; height: 3px; background: var(--line-strong); }
+.line-key.accent { background: var(--accent); }
+.line-key.violet { background: var(--violet); }
+.chart { width: 100%; }
+.chart text { font: 10px var(--mono); fill: var(--muted); }
+.gridline { stroke: var(--line); }
+.gridline.axis { stroke: var(--line-strong); }
+.gridline.limit { stroke: var(--error); stroke-dasharray: 4 4; opacity: 0.7; }
+.series { fill: none; stroke-linejoin: round; stroke-width: 2; }
+.series.accent { stroke: var(--accent); }
+.series.violet { stroke: var(--violet); }
+.series.other { stroke: var(--line-strong); stroke-width: 1.5; }
+.dot.accent { fill: var(--accent); }
+.dot.violet { fill: var(--violet); }
