@@ -7,9 +7,9 @@ import itertools
 import mujoco
 import numpy as np
 import pytest
+import twintilt_core
 
-from twintilt.sim.fr5_ik import solve_ik, tilt_rotation, tilted_targets
-from twintilt.sim.fr5_mirror import DualArmMirror
+from twintilt.sim.fr5_mirror import DualArmMirror, ik_config_from_model
 from twintilt.sim.fr5_model import ARMS, build_dual_model
 from twintilt.sim.maze_model import REPO_ROOT, load_maze
 
@@ -54,12 +54,13 @@ def test_home_holds_board_level(model):
     "pitch_deg,roll_deg", list(itertools.product((-15, 0, 15), repeat=2))
 )
 def test_arms_reach_tilt_limits(model, pitch_deg, roll_deg):
-    home = _home(model)
     pitch, roll = np.radians(pitch_deg), np.radians(roll_deg)
-    targets = tilted_targets(model, home, tilt_rotation(pitch, roll))
-
-    data = _home(model)
-    goal = {a: solve_ik(model, data, a, *targets[a]) for a in ARMS}
+    home = _home(model)
+    seed = [[home.joint(f"{a}_j{i}").qpos[0] for i in range(1, 7)] for a in ARMS]
+    ik = twintilt_core.IkController(ik_config_from_model(model))
+    status, joints = ik.solve((pitch, roll), seed)
+    assert status == "ok"
+    goal = dict(zip(ARMS, joints, strict=True))
 
     # 구동기 목표를 2초에 걸쳐 옮기고 1초 기다린다
     data = _home(model)
@@ -80,8 +81,9 @@ def test_arms_reach_tilt_limits(model, pitch_deg, roll_deg):
 
 def test_mirror_follows_board_and_ball():
     mirror = DualArmMirror(load_maze(REPO_ROOT / "configs" / "mazes" / "real.yaml"))
-    rot = tilt_rotation(np.radians(10), np.radians(-5))
-    joints = mirror.update(rot, (0.05, -0.03, 0.02))
+    tilt = np.radians((10, -5))
+    rot = twintilt_core.board_rotation(tilt)
+    joints = mirror.update(tilt, (0.05, -0.03, 0.02))
     board = mirror.data.body("board")
     np.testing.assert_allclose(board.xmat.reshape(3, 3), rot, atol=1e-6)
     ball = rot.T @ (mirror.data.body("ball").xpos - board.xpos)

@@ -120,8 +120,7 @@ def simulate(episodes: PolicyEpisodes, frames: Frames) -> None:
             continue
         episodes.step()
         core = episodes.env.core
-        board_rot = core.data.body("board").xmat.reshape(3, 3).copy()
-        joints = mirror.update(board_rot, ball_pos_board_m(core.data))
+        joints = mirror.update(core.tilt_rad(), ball_pos_board_m(core.data))
         frames.publish(renderer.render(frames.camera), telemetry.state(joints))
         next_tick += episodes.period
         delay = next_tick - time.monotonic()

@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 
+#include "twintilt/control/ik_controller.hpp"
 #include "twintilt/control/tilt_action.hpp"
 #include "twintilt/obs/obs_builder.hpp"
 #include "twintilt/sim/distance_map.hpp"
@@ -149,13 +150,85 @@ void BindTiltAction(py::module_& m) {
       "clip(target + delta, ±max_tilt) [rad], 순서 (pitch, roll)");
 }
 
+// 4×4 동차 변환 행렬 ↔ Eigen::Isometry3d
+Eigen::Isometry3d ToPose(const Eigen::Matrix4d& matrix) {
+  Eigen::Isometry3d pose;
+  pose.matrix() = matrix;
+  return pose;
+}
+
+const char* IkStatusName(control::IkStatus status) {
+  switch (status) {
+    case control::IkStatus::kOk:
+      return "ok";
+    case control::IkStatus::kInvalidInput:
+      return "invalid_input";
+    case control::IkStatus::kNotConverged:
+      return "not_converged";
+    case control::IkStatus::kJointLimit:
+      return "joint_limit";
+  }
+  return "unknown";
+}
+
+using JointArray = Eigen::Matrix<double, control::kArmCount, control::kJointCount>;
+
+void BindIkController(py::module_& m) {
+  m.def("board_rotation", &control::BoardRotation, py::arg("tilt_rad"),
+        "(pitch, roll) [rad] → (3,3) 판 회전 행렬 (obs_spec 1절 부호)");
+
+  py::class_<control::IkControllerConfig>(m, "IkControllerConfig",
+                                          "IK 설정. 기본값은 assets/mjcf/fr5_dual.xml의 배치")
+      .def(py::init(&control::DefaultIkControllerConfig))
+      .def_readwrite("board_pivot_m", &control::IkControllerConfig::board_pivot_m)
+      .def(
+          "set_arm",
+          [](control::IkControllerConfig& config, int arm, const Eigen::Matrix4d& base,
+             const Eigen::Matrix4d& grip_in_board) {
+            if (arm < 0 || arm >= control::kArmCount) {
+              throw py::index_error("arm은 0(arm_l) 또는 1(arm_r)입니다");
+            }
+            config.base[arm] = ToPose(base);
+            config.grip_in_board[arm] = ToPose(grip_in_board);
+          },
+          py::arg("arm"), py::arg("base"), py::arg("grip_in_board"),
+          "base: (4,4) 월드에서 본 베이스, grip_in_board: (4,4) 판에서 본 잡는 자세");
+
+  py::class_<control::IkController>(m, "IkController", "판 기울기 → 두 팔 관절각 (C++)")
+      .def(py::init<const control::IkControllerConfig&>(),
+           py::arg("config") = control::DefaultIkControllerConfig())
+      .def(
+          "forward_kinematics",
+          [](const control::IkController& ik, const control::JointVector& joints_rad) {
+            return Eigen::Matrix4d(
+                control::ForwardKinematics(ik.config().arm, joints_rad).matrix());
+          },
+          py::arg("joints_rad"), "(6,) 관절각 → (4,4) 베이스에서 본 잡는 점")
+      .def(
+          "solve",
+          [](const control::IkController& ik, const Eigen::Vector2d& tilt_rad,
+             const JointArray& seed_rad) {
+            const control::DualJoints seed = {seed_rad.row(0).transpose(),
+                                              seed_rad.row(1).transpose()};
+            const control::DualIkResult result = ik.Solve(tilt_rad, seed);
+            JointArray joints;
+            joints.row(0) = result.joints_rad[0].transpose();
+            joints.row(1) = result.joints_rad[1].transpose();
+            return py::make_tuple(IkStatusName(result.status), joints);
+          },
+          py::arg("tilt_rad"), py::arg("seed_rad"),
+          "tilt_rad: (pitch, roll), seed_rad: (2,6) 지금 관절각 → (상태, (2,6) 관절각). "
+          "상태가 'ok'가 아니면 관절각은 seed_rad 그대로");
+}
+
 }  // namespace
 
 PYBIND11_MODULE(twintilt_core, m) {
-  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환)";
+  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK)";
   m.attr("__version__") = twintilt::CoreVersion();
   BindPathQuery(m);
   BindDistanceMap(m);
   BindObsBuilder(m);
   BindTiltAction(m);
+  BindIkController(m);
 }

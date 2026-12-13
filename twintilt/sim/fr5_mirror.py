@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import mujoco
 import numpy as np
+import twintilt_core
 
-from twintilt.sim.fr5_ik import solve_ik, tilted_targets
 from twintilt.sim.fr5_model import ARMS, build_dual_spec
 from twintilt.sim.maze_model import BOARD_BODY, Maze
 from twintilt.sim.mirror_theme import add_theme_assets, apply_theme
@@ -34,32 +34,68 @@ def build_mirror_model(maze: Maze) -> mujoco.MjModel:
     return model
 
 
+def _pose(position: np.ndarray, rotation: np.ndarray) -> np.ndarray:
+    """(4,4) 동차 변환 행렬."""
+    pose = np.eye(4)
+    pose[:3, :3] = rotation.reshape(3, 3)
+    pose[:3, 3] = position
+    return pose
+
+
+def ik_config_from_model(model: mujoco.MjModel) -> twintilt_core.IkControllerConfig:
+    """모델의 팔 배치와 손잡이 위치를 C++ IK 설정으로 옮긴다 (손잡이 위치는 판 크기를 따른다)."""
+    home = mujoco.MjData(model)
+    mujoco.mj_resetDataKeyframe(model, home, model.key("home").id)
+    mujoco.mj_forward(model, home)
+    board = home.body(BOARD_BODY)
+    board_pose = _pose(board.xpos, board.xmat)
+    config = twintilt_core.IkControllerConfig()
+    config.board_pivot_m = board.xpos.copy()
+    for index, (arm, side) in enumerate(zip(ARMS, ("l", "r"), strict=True)):
+        base = home.body(f"{arm}_base_link")
+        grip = home.site(f"grip_{side}")
+        config.set_arm(
+            index,
+            _pose(base.xpos, base.xmat),
+            np.linalg.inv(board_pose) @ _pose(grip.xpos, grip.xmat),
+        )
+    return config
+
+
 class DualArmMirror:
-    """판 회전과 공의 판 좌표를 받아 두 팔·판·공의 자세를 만든다."""
+    """판 기울기와 공의 판 좌표를 받아 두 팔·판·공의 자세를 만든다."""
 
     def __init__(self, maze: Maze) -> None:
         self.model = build_mirror_model(maze)
         self.data = mujoco.MjData(self.model)
-        self._home = mujoco.MjData(self.model)
-        for data in (self.data, self._home):
-            mujoco.mj_resetDataKeyframe(self.model, data, self.model.key("home").id)
-            mujoco.mj_forward(self.model, data)
+        mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("home").id)
+        mujoco.mj_forward(self.model, self.data)
+        self._ik = twintilt_core.IkController(ik_config_from_model(self.model))
+        joint_ids = [
+            [self.model.joint(f"{arm}_j{i}").id for i in range(1, 7)] for arm in ARMS
+        ]
+        self._joint_qadr = self.model.jnt_qposadr[joint_ids]
         self._board_qadr = self.model.joint("board_free").qposadr[0]
-        self.pivot = self._home.body(BOARD_BODY).xpos.copy()
+        self.pivot = self.data.body(BOARD_BODY).xpos.copy()
 
     def update(
-        self, rot: np.ndarray, ball_board_m: tuple[float, float, float]
+        self, tilt_rad: np.ndarray, ball_board_m: tuple[float, float, float]
     ) -> dict[str, np.ndarray]:
-        """자세를 갱신한다. 반환: 팔 → 관절각 J1~J6 [rad]."""
-        targets = tilted_targets(self.model, self._home, rot)
-        joints = {
-            arm: solve_ik(self.model, self.data, arm, *targets[arm]) for arm in ARMS
-        }
+        """자세를 갱신한다. 반환: 팔 → 관절각 J1~J6 [rad].
+
+        Raises:
+            ValueError: IK가 풀리지 않을 때.
+        """
+        status, joints = self._ik.solve(tilt_rad, self.data.qpos[self._joint_qadr])
+        if status != "ok":
+            raise ValueError(f"IK 실패 ({status}): tilt={np.degrees(tilt_rad)}°")
+        self.data.qpos[self._joint_qadr] = joints
+        rot = twintilt_core.board_rotation(tilt_rad)
         quat = np.zeros(4)
-        mujoco.mju_mat2Quat(quat, np.asarray(rot, dtype=float).reshape(9))
+        mujoco.mju_mat2Quat(quat, rot.reshape(9))
         adr = self._board_qadr
         self.data.qpos[adr : adr + 3] = self.pivot
         self.data.qpos[adr + 3 : adr + 7] = quat
         self.data.mocap_pos[0] = self.pivot + rot @ np.asarray(ball_board_m)
         mujoco.mj_forward(self.model, self.data)
-        return joints
+        return dict(zip(ARMS, joints, strict=True))
