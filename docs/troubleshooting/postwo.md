@@ -7,6 +7,9 @@
 | TS-SIM-01 | 벽 없는 판에서 `waypoint_dir`이 출구 방향과 최대 37° 어긋남 | MAJOR | RESOLVED |
 | TS-SIM-02 | 출구 거리 0을 확인하는 C++ 시험 실패 | MINOR | RESOLVED |
 | TS-SIM-03 | `maze_gen`의 대각선 규칙이 명세와 다름 | MINOR | OPEN |
+| TS-SIM-04 | FR5 두 팔 모델에서 충돌 없는 IK 해가 하나도 없음 | MAJOR | RESOLVED |
+| TS-RL-01 | 학습 기록 읽기를 합친 뒤 곡선 값이 달라짐 | MINOR | RESOLVED |
+| TS-INFRA-01 | MuJoCo 브리지를 다시 띄우면 열린 화면의 영상이 멈춤 | MINOR | RESOLVED |
 | TS-BUILD-01 | ROS를 source한 셸에서 pytest가 `lark` 오류로 실패 | MINOR | WORKAROUND |
 
 ---
@@ -52,3 +55,35 @@
 - 원인 (확인됨): ROS 2를 source하면 `PYTHONPATH`에 `/opt/ros/humble`이 들어가고, ROS의 pytest 플러그인이 함께 불려 온다. venv에는 `lark`가 없다.
 - 우회: `unset PYTHONPATH` 후 실행한다.
 - 판단 근거: `PYTHONPATH`를 비우고 실행하면 시험이 모두 통과한다.
+
+## TS-SIM-04: FR5 두 팔 IK 해가 모두 충돌로 버려짐
+
+- 날짜: 2026.12.13
+- 심각도 / 상태: MAJOR / RESOLVED (PR #17로 `dev` 병합 완료)
+- 증상: 두 팔의 배치를 고르는 탐색에서 "IK가 풀리고 충돌이 없는 자세"가 하나도 나오지 않았다.
+- 원인 (확인됨): IK는 풀렸지만 모든 해에서 접촉이 있었다. 해 10개를 모아 접촉 쌍을 세니 `base_link`–`j1_Link` 40건, `gripper`–`j3_Link` 20건뿐이었다. 메시가 서로 겹치는 부품 쌍이다.
+- 해결: `assets/mjcf/fr5_pgea.xml`에서 두 쌍을 접촉에서 제외한다 (ToyFactory `scene.xml`과 같음).
+- 해결 판단 근거:
+  - 탐색이 배치를 찾았다
+  - `tests/test_fr5_dual.py`: 시작 자세의 접촉 0개, 기울기 ±15° 9개 자세에서 접촉 0개, 판 기울기 오차 0.3° 미만
+
+## TS-RL-01: 학습 곡선 값이 달라짐
+
+- 날짜: 2026.12.13
+- 심각도 / 상태: MINOR / RESOLVED (`17cb722`, PR #20으로 `dev` 병합 완료)
+- 증상: 대시보드의 학습 기록 읽기를 `twintilt/rl/history.py`로 바꾸자, 실행 23건 중 22건의 곡선 값이 전과 달랐다. `G1-ref-stage2_s0`의 평균 에피소드 길이는 1.10s에서 1.15s가 됐다.
+- 원인 (확인됨): `load_scalars`가 `(step, 값)`으로 정렬했다. 병렬 환경은 같은 step에 여러 에피소드가 끝나므로, 그 기록들이 값 크기순으로 섞여 "마지막 값"이 그 step의 최댓값이 됐다.
+- 해결: step만으로 정렬해 기록 순서를 지킨다.
+- 해결 판단 근거:
+  - 23건을 다시 비교해 곡선·길이·성공률이 모두 전과 같았다
+  - 회귀 시험 추가: `test_same_step_keeps_logged_order`
+- 영향: `run_history.xlsx`는 다시 만들지 않았다. 다시 만들면 "마지막 값" 칸이 달라질 수 있다.
+
+## TS-INFRA-01: 브리지를 다시 띄우면 영상이 멈춤
+
+- 날짜: 2026.12.13
+- 심각도 / 상태: MINOR / RESOLVED (`0203035`, PR #20으로 `dev` 병합 완료)
+- 증상: `scripts/mujoco_bridge.py`를 다시 띄워도 열려 있던 라이브 화면의 영상은 갱신되지 않았다. 색을 바꾼 뒤에도 화면이 "이전과 같다"는 확인 결과가 있었다 (그 화면에서 이것이 원인이었는지는 미확인).
+- 원인 (확인됨): 영상(MJPEG)은 `<img>`의 연결 하나로 받는데, 연결이 끊겨도 주소가 같으면 다시 열지 않는다.
+- 해결: 브리지가 뜰 때 만든 `instance` 값을 상태에 넣고, 영상 주소에 `?v=<instance>`를 붙여 값이 바뀌면 다시 연결한다.
+- 해결 판단 근거: 화면을 연 채 브리지를 종료하니, 새로고침 없이 영상 주소의 `v`가 새 값으로 바뀌고 두 영상(960×720, 480×360)이 다시 나왔다.
