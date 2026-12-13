@@ -3,7 +3,13 @@
 import numpy as np
 import pytest
 
-from twintilt.rl.history import find_runs, first_step_reaching, load_scalars, summarize
+from twintilt.rl.history import (
+    find_runs,
+    first_step_reaching,
+    load_run,
+    load_scalars,
+    summarize,
+)
 from twintilt.rl.logger import RunLogger, Tags
 
 
@@ -55,6 +61,22 @@ def test_resumed_run_merges_events_and_drops_time(tmp_path):
     assert run.resumes == 1
     assert len(scalars.get(Tags.TRAIN_SUCCESS_RATE)) == 8
     assert summarize(run, scalars)["minutes"] is None
+
+
+def test_run_without_ids_uses_folder_names(tmp_path):
+    path = tmp_path / "mappo" / "env-v2" / "X-wall_s3"
+    path.mkdir(parents=True)
+    (path / "config.yaml").write_text("seed: 3\nstage: 1\n")
+    run = load_run(path)
+    assert (run.algo, run.exp_id, run.env_version) == ("mappo", "X-wall", 2)
+
+
+def test_same_step_keeps_logged_order(tmp_path):
+    with RunLogger("ppo", "a", 0, {}, root=tmp_path) as logger:
+        for value in (0.9, 0.2):
+            logger.log_scalar(Tags.TRAIN_SUCCESS_RATE, value, 100)
+    series = load_scalars(logger.run_dir.path).get(Tags.TRAIN_SUCCESS_RATE)
+    assert series[-1, 1] == pytest.approx(0.2)
 
 
 def test_first_step_reaching():
