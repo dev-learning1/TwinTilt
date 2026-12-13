@@ -8,6 +8,7 @@
 
 #include "twintilt/obs/obs_builder.hpp"
 #include "twintilt/testing/empty_board_path_query.hpp"
+#include "twintilt/units.hpp"
 
 namespace {
 
@@ -22,7 +23,7 @@ using twintilt::obs::ObsBuilder;
 using twintilt::obs::ObsConfig;
 using twintilt::testing::EmptyBoardPathQuery;
 
-constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+constexpr double kDegToRad = twintilt::DegToRad(1.0);
 constexpr float kTol = 1e-6f;
 
 // 출구 (0.10, 0), d_max 0.4 m인 벽 없는 판

@@ -3,6 +3,8 @@
 #include <Eigen/Core>
 #include <optional>
 
+#include "twintilt/units.hpp"
+
 namespace twintilt::control {
 
 // 정책 행동 4차원 → 판 기울기 변화량 변환 설정 (docs/obs_spec.md 4절).
@@ -10,9 +12,9 @@ namespace twintilt::control {
 // (CONVENTIONS.md 9.3절)
 struct TiltActionConfig {
   // 한 스텝에 축마다 낼 수 있는 최대 기울기 변화 [rad]. 1°
-  double max_step_tilt_rad = 1.0 * 3.14159265358979323846 / 180.0;
+  double max_step_tilt_rad = DegToRad(1.0);
   // 누적 목표 기울기 한계 [rad]. ±15°
-  double max_tilt_rad = 15.0 * 3.14159265358979323846 / 180.0;
+  double max_tilt_rad = DegToRad(15.0);
   // 두 손잡이 중심 사이 거리 L [m]. Δθ에서는 약분되고, 손잡이 높이 변화(Δh)에만 쓴다
   double handle_span_m = 0.343;
 };

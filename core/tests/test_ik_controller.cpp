@@ -5,19 +5,16 @@
 #include <stdexcept>
 
 #include "twintilt/control/ik_controller.hpp"
+#include "twintilt/testing/fr5_home.hpp"
+#include "twintilt/units.hpp"
 
 namespace {
 
 using namespace twintilt::control;  // 시험 파일 안에서만
 
-constexpr double kDeg = 3.14159265358979323846 / 180.0;
+constexpr double kDeg = twintilt::DegToRad(1.0);
 
-// fr5_dual.xml의 keyframe "home"
-DualJoints Home() {
-  JointVector q;
-  q << 0.316045, -1.127391, -2.125570, -1.459424, 1.570792, 0.316049;
-  return {q, q};
-}
+DualJoints Home() { return twintilt::testing::Fr5HomeJoints(); }
 
 void ExpectReaches(const IkController& ik, const Eigen::Vector2d& tilt, const DualJoints& q) {
   const DualPoses targets = ik.HandTargets(tilt);

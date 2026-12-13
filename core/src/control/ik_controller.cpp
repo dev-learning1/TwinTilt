@@ -5,11 +5,10 @@
 #include <stdexcept>
 
 #include "twintilt/check.hpp"
+#include "twintilt/units.hpp"
 
 namespace twintilt::control {
 namespace {
-
-constexpr double kPi = 3.14159265358979323846;
 
 Eigen::Isometry3d Pose(const Eigen::Vector3d& position_m,
                        const Eigen::Quaterniond& rotation = Eigen::Quaterniond::Identity()) {
@@ -26,6 +25,26 @@ Eigen::Isometry3d GripPose(double x_m, const Eigen::Vector3d& x_axis) {
   pose.translation() = Eigen::Vector3d(x_m, 0.0, 0.005);
   pose.linear() << x_axis, z_axis.cross(x_axis), z_axis;
   return pose;
+}
+
+// 잡는 점의 자세 (베이스 좌표계)와 관절마다의 회전축·위치 (자코비안용)
+struct Chain {
+  Eigen::Isometry3d grasp;
+  std::array<Eigen::Vector3d, kJointCount> axis;
+  std::array<Eigen::Vector3d, kJointCount> origin;
+};
+
+Chain WalkChain(const ArmKinematics& arm, const JointVector& joints_rad) noexcept {
+  Chain chain;
+  Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
+  for (int i = 0; i < kJointCount; ++i) {
+    pose = pose * arm.joint_frames[i];
+    chain.axis[i] = pose.linear().col(2);
+    chain.origin[i] = pose.translation();
+    pose.rotate(Eigen::AngleAxisd(joints_rad[i], Eigen::Vector3d::UnitZ()));
+  }
+  chain.grasp = pose * arm.tool;
+  return chain;
 }
 
 }  // namespace
@@ -58,12 +77,7 @@ IkControllerConfig DefaultIkControllerConfig() {
 
 Eigen::Isometry3d ForwardKinematics(const ArmKinematics& arm,
                                     const JointVector& joints_rad) noexcept {
-  Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
-  for (int i = 0; i < kJointCount; ++i) {
-    pose = pose * arm.joint_frames[i];
-    pose.rotate(Eigen::AngleAxisd(joints_rad[i], Eigen::Vector3d::UnitZ()));
-  }
-  return pose * arm.tool;
+  return WalkChain(arm, joints_rad).grasp;
 }
 
 Eigen::Matrix3d BoardRotation(const Eigen::Vector2d& tilt_rad) noexcept {
@@ -126,17 +140,8 @@ ArmIkResult IkController::SolveArm(const Eigen::Isometry3d& target_in_base,
   JointVector q = seed_rad;
 
   for (int iteration = 0; iteration <= config_.max_iterations; ++iteration) {
-    // 순기구학을 풀면서 관절마다 축과 위치를 모은다
-    std::array<Eigen::Vector3d, kJointCount> axis;
-    std::array<Eigen::Vector3d, kJointCount> origin;
-    Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
-    for (int i = 0; i < kJointCount; ++i) {
-      pose = pose * arm.joint_frames[i];
-      axis[i] = pose.linear().col(2);
-      origin[i] = pose.translation();
-      pose.rotate(Eigen::AngleAxisd(q[i], Eigen::Vector3d::UnitZ()));
-    }
-    pose = pose * arm.tool;
+    const Chain chain = WalkChain(arm, q);
+    const Eigen::Isometry3d& pose = chain.grasp;
 
     const Eigen::AngleAxisd turn(target_in_base.linear() * pose.linear().transpose());
     Eigen::Matrix<double, 6, 1> error;
@@ -158,7 +163,7 @@ ArmIkResult IkController::SolveArm(const Eigen::Isometry3d& target_in_base,
 
     Matrix6 jacobian;
     for (int i = 0; i < kJointCount; ++i) {
-      jacobian.col(i) << axis[i].cross(pose.translation() - origin[i]), axis[i];
+      jacobian.col(i) << chain.axis[i].cross(pose.translation() - chain.origin[i]), chain.axis[i];
     }
     const Matrix6 damped =
         jacobian * jacobian.transpose() + config_.damping * config_.damping * Matrix6::Identity();

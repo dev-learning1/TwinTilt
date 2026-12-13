@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "twintilt/control/tilt_action.hpp"
+#include "twintilt/units.hpp"
 
 namespace {
 
@@ -15,7 +16,7 @@ using twintilt::control::HandleDeltaFromAction;
 using twintilt::control::TiltAction;
 using twintilt::control::TiltActionConfig;
 
-constexpr double kDeg = 3.14159265358979323846 / 180.0;
+constexpr double kDeg = twintilt::DegToRad(1.0);
 
 // obs_spec 4절 식: Δθx = (a_l높이 − a_r높이)/2 · sin 1°, Δθy = (a_l손목 + a_r손목)/2 · 1°
 TEST(TiltAction, FullActionGivesOneDegreePerAxis) {
