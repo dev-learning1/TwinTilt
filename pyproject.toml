@@ -25,7 +25,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "matplotlib",  # scripts/plot_waypoints.py 확인 그림
+  "matplotlib",  # scripts/plot_waypoints.py 확인 그림, scripts/plot_runs.py 학습 곡선
+  "openpyxl",  # scripts/update_run_history.py 실행 히스토리 엑셀
   "pytest",
   "ruff",
   "clang-format==23.1.5",  # 버전마다 포맷 결과가 달라 고정한다
