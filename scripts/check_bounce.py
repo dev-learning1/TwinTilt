@@ -152,7 +152,8 @@ def bounce(
 
 def measure(args: argparse.Namespace) -> None:
     print("(반발 계수 / 파고듦 mm), 처음 속도 0.3, 0.6, 1.1, 1.83 m/s")
-    for stiffness, damping in ((None, None), (8e4, 130.0), (8e4, 50.0)):
+    settings = ((None, None), (8e4, 130.0), (8e4, 50.0), (3e5, 250.0))
+    for stiffness, damping in settings:
         values = [
             bounce(stiffness, damping, v, args.timestep) for v in (0.3, 0.6, 1.1, 1.83)
         ]
