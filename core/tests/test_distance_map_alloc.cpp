@@ -1,9 +1,10 @@
-// Query가 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간 루프)
+// 거리맵 조회와 IK가 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간 루프)
 #include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <new>
 
+#include "twintilt/control/ik_controller.hpp"
 #include "twintilt/sim/distance_map.hpp"
 
 namespace {
@@ -40,6 +41,20 @@ TEST(DistanceMapRealtime, QueryDoesNotAllocate) {
   }
   EXPECT_EQ(g_allocations - before, 0);
   EXPECT_GT(sum, 0.0);
+}
+
+TEST(IkControllerRealtime, SolveDoesNotAllocate) {
+  using namespace twintilt::control;
+  const IkController ik(DefaultIkControllerConfig());
+  JointVector home;
+  home << 0.316045, -1.127391, -2.125570, -1.459424, 1.570792, 0.316049;
+  DualJoints q = {home, home};
+
+  const long before = g_allocations;
+  for (int i = 0; i < 100; ++i) {
+    q = ik.Solve(Eigen::Vector2d(0.002 * i, -0.001 * i), q).joints_rad;
+  }
+  EXPECT_EQ(g_allocations - before, 0);
 }
 
 }  // namespace
