@@ -6,7 +6,7 @@ export const runFields = ({ record }: TrainingRun) => ({
   group: record.group,
   stage: record.stage === null ? '-' : `${record.stage}단계`,
   date: dateTime(record.startedAt),
-  duration: duration(record.durationSec),
+  duration: record.durationSec === null ? '-' : duration(record.durationSec),
   steps: millions(record.steps),
   success: record.success === null ? '-' : percent(record.success),
   length: record.lengthSec === null ? '-' : `${record.lengthSec.toFixed(2)} s`,

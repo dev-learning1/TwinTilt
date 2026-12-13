@@ -21,10 +21,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-import yaml
-from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
-from tensorboard.util import tensor_util
+import numpy as np
 
+from twintilt.rl.history import load_run, load_scalars, summarize
 from twintilt.rl.logger import CONFIG_FILE, Tags
 from twintilt.sim.maze_model import REPO_ROOT
 
@@ -34,7 +33,7 @@ DEFAULT_STORE = Path(
 LOG_PATTERNS = ("events.out.tfevents.*", "config*.yaml", "git_rev*.txt")
 CURVE_POINTS = 200
 RUNNING_WITHIN_SEC = 120
-SUMMARY_VERSION = 2
+SUMMARY_VERSION = 4
 # 실행을 비교할 때 설정 변경으로 보지 않는 키
 IGNORED_CONFIG_KEYS = {
     "algo",
@@ -84,46 +83,14 @@ def archive_runs(runs_root: Path, store: Path) -> dict[str, Path]:
     return sources
 
 
-def _scalars(run_dir: Path) -> tuple[dict[str, list[tuple[int, float, float]]], float]:
-    """이벤트 파일을 한 번씩 읽는다. 반환: (태그 → (step, 값, 시각) 목록, 기록 시간[s]).
-
-    이어 학습한 파일이 앞 파일과 step이 겹치면 뒤 파일의 값을 쓴다. 기록 시간은
-    파일마다의 시간을 더해 이어 학습 사이의 쉬는 시간을 뺀다.
-    """
-    files = []
-    for file in run_dir.glob("events.out.tfevents.*"):
-        events = EventAccumulator(str(file), size_guidance={"tensors": 0})
-        events.Reload()
-        scalars = {
-            tag: [
-                (e.step, float(tensor_util.make_ndarray(e.tensor_proto)), e.wall_time)
-                for e in events.Tensors(tag)
-            ]
-            for tag in events.Tags()["tensors"]
-        }
-        times = [t for points in scalars.values() for _, _, t in points]
-        if times:
-            files.append((min(times), max(times), scalars))
-
-    merged: dict[str, list[tuple[int, float, float]]] = {}
-    for _, _, scalars in sorted(files, key=lambda item: item[0]):
-        for tag, points in scalars.items():
-            kept = [p for p in merged.get(tag, []) if p[0] < points[0][0]]
-            merged[tag] = kept + points
-    return merged, sum(end - start for start, end, _ in files)
-
-
-def _downsample(
-    points: list[tuple[int, float, float]], count: int = CURVE_POINTS
-) -> list[tuple[int, float]]:
-    """step 구간마다 마지막 값을 남긴다."""
-    if not points:
-        return []
-    last_step = max(points[-1][0], 1)
-    buckets: dict[int, tuple[int, float]] = {}
-    for step, value, _ in points:
-        buckets[min(step * count // last_step, count - 1)] = (step, value)
-    return [buckets[key] for key in sorted(buckets)]
+def _downsample(series: np.ndarray, count: int = CURVE_POINTS) -> dict[int, float]:
+    """[step, 값] 배열에서 step 구간마다 마지막 값을 남긴다. 반환: step → 값."""
+    if not len(series):
+        return {}
+    steps = series[:, 0].astype(int)
+    buckets = np.minimum(steps * count // max(steps[-1], 1), count - 1)
+    last = np.append(buckets[1:] != buckets[:-1], True)
+    return dict(zip(steps[last].tolist(), series[last, 1].tolist(), strict=True))
 
 
 def _flatten(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -137,46 +104,47 @@ def _flatten(data: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return flat
 
 
-def summarize(run_id: str, run_dir: Path) -> dict[str, Any]:
-    """보관한 실행 하나를 그래프에 필요한 값으로 줄인다."""
-    config = yaml.safe_load((run_dir / CONFIG_FILE).read_text(encoding="utf-8"))
-    scalars, duration_sec = _scalars(run_dir)
-    step_sec = config.get("env", {}).get("control_period_sec", 0.05)
-    success = scalars.get(Tags.TRAIN_SUCCESS_RATE, [])
-    length = dict(_downsample(scalars.get(Tags.TRAIN_EPISODE_LENGTH, [])))
-    eval_time = {s: v for s, v, _ in scalars.get(Tags.EVAL_MEAN_TIME_SEC, [])}
-    evals = [
-        {"step": s, "success": v, "timeSec": eval_time.get(s)}
-        for s, v, _ in scalars.get(Tags.EVAL_SUCCESS_RATE, [])
-    ]
-    every = [point for points in scalars.values() for point in points]
-    revisions = sorted(run_dir.glob("git_rev*.txt"))
-    algo = config.get("algo") or ("mappo" if "mappo" in config else "ppo")
-    algo_config = config.get(algo, {})
-    stage = scalars.get(Tags.CURRICULUM_STAGE)
-    parts = run_id.split("/")
+def dashboard_summary(run_id: str, run_dir: Path) -> dict[str, Any]:
+    """보관한 실행 하나를 그래프에 필요한 값으로 줄인다.
+
+    읽기와 요약 값은 실행 히스토리 엑셀과 같은 twintilt.rl.history를 쓴다.
+    """
+    run = load_run(run_dir)
+    scalars = load_scalars(run_dir)
+    totals = summarize(run, scalars)
+    step_sec = run.config.get("env", {}).get("control_period_sec", 0.05)
+    success = _downsample(scalars.get(Tags.TRAIN_SUCCESS_RATE))
+    length = _downsample(scalars.get(Tags.TRAIN_EPISODE_LENGTH))
+    eval_time = dict(scalars.get(Tags.EVAL_MEAN_TIME_SEC).tolist())
+    start, minutes = totals["start_time"], totals["minutes"]
+    group = run_id.split("/")[0]
     return {
         "id": run_id,
-        "name": parts[-1],
-        "group": parts[0] if parts[0] not in ("mappo", "ppo") else "기본",
-        "algo": algo,
-        "seed": config.get("seed"),
-        "stage": int(stage[-1][1]) if stage else config.get("stage"),
-        "envVersion": config.get("env_version"),
-        "startedAt": min((t for _, _, t in every), default=None),
-        "durationSec": duration_sec,
-        "steps": max((s for s, _, _ in every), default=0),
-        "totalSteps": algo_config.get("total_steps"),
-        "success": success[-1][1] if success else None,
+        "name": run_dir.name,
+        "group": "기본" if group in ("mappo", "ppo") else group,
+        "algo": run.algo,
+        "seed": run.seed,
+        "stage": run.stage,
+        "envVersion": run.env_version,
+        "startedAt": start.timestamp() if start else None,
+        "durationSec": None if minutes is None else minutes * 60,
+        "steps": totals["steps"],
+        "totalSteps": run.algo_config.get("total_steps"),
+        "success": totals["last_train_success"],
         "lengthSec": length[max(length)] * step_sec if length else None,
         "curve": [
-            [s, v, length[s] * step_sec] for s, v in _downsample(success) if s in length
+            [s, v, length[s] * step_sec] for s, v in success.items() if s in length
         ],
-        "evals": evals,
-        "smoothCoef": config.get("reward", {}).get("smooth_coef"),
-        "gitRev": revisions[0].read_text().strip() if revisions else None,
+        "evals": [
+            {"step": int(s), "success": v, "timeSec": eval_time.get(s)}
+            for s, v in scalars.get(Tags.EVAL_SUCCESS_RATE).tolist()
+        ],
+        "smoothCoef": run.config.get("reward", {}).get("smooth_coef"),
+        "gitRev": run.git_rev or None,
         "config": {
-            k: v for k, v in _flatten(config).items() if k not in IGNORED_CONFIG_KEYS
+            k: v
+            for k, v in _flatten(run.config).items()
+            if k not in IGNORED_CONFIG_KEYS
         },
     }
 
@@ -191,7 +159,7 @@ def _cached_summary(run_id: str, store: Path) -> dict[str, Any]:
         saved = json.loads(cache.read_text(encoding="utf-8"))
         if saved["signature"] == signature:
             return saved["summary"]
-    summary = summarize(run_id, run_dir)
+    summary = dashboard_summary(run_id, run_dir)
     _write_json(cache, {"signature": signature, "summary": summary})
     return summary
 

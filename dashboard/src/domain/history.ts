@@ -14,7 +14,8 @@ export interface RunRecord {
   stage: number | null;
   envVersion: number | null;
   startedAt: number | null;
-  durationSec: number;
+  /** 이어서 학습한 실행은 쉬는 시간이 섞여 null */
+  durationSec: number | null;
   steps: number;
   totalSteps: number | null;
   /** 마지막 학습 성공률 [0, 1] */
