@@ -1,0 +1,24 @@
+# 커리큘럼 스케줄러 (twintilt/rl/curriculum.py). 코드 기본값과 같게 둔다 (CONVENTIONS.md 9.3절).
+# 학습 조건(환경·보상)이 아니라 학습 순서이므로 바꿔도 ENV_VERSION을 올리지 않는다.
+# PPO와 MAPPO를 비교할 때는 같은 설정을 쓴다.
+
+# 차례대로 올라간다. stage 1 빈 판, 2 L자, 3 실제 미로, 4 무작위 미로 (obs_spec 2절)
+# start_fraction: 출구에서 원래 출발점까지 미로 안 경로 거리의 비율 f 지점에서 시작 (0 < f ≤ 1, 기본 1, obs_spec 6절)
+levels:
+  - {stage: 1}
+  - {stage: 2}
+  - {stage: 3, start_fraction: 0.3}
+  - {stage: 3, start_fraction: 0.6}
+  - {stage: 3}
+  - {stage: 4}
+
+promote_success_rate: 0.9   # 지금 레벨의 최근 window_episodes 에피소드 성공률이 이 값 이상이면 다음 레벨
+window_episodes: 100
+min_episodes: 200           # 레벨마다 최소 에피소드 수 (window_episodes 이상)
+review_prob: 0.1            # reset마다 이 확률로 이전 레벨 중 하나를 고른다 (배운 것을 잊지 않게)
+
+# 4단계 무작위 미로 (maze_gen.random_maze)
+random_maze:
+  grid: [5, 5]              # 기본 5×5, 최대 6×6
+  train_seeds: 10000        # 학습 미로 seed 0 ~ train_seeds-1
+  eval_seed_offset: 1000000 # 평가 미로 seed = offset + 에피소드 번호 (학습에서 안 본 미로)

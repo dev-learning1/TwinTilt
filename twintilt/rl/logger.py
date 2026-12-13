@@ -52,6 +52,9 @@ class Tags:
     - EVAL_SUCCESS_RATE: 평가 성공률 [0, 1]
     - EVAL_MEAN_TIME_SEC: 평가에서 성공한 에피소드의 평균 시간 [s]
     - CURRICULUM_STAGE: 커리큘럼 단계 (1~4)
+    - CURRICULUM_LEVEL: 커리큘럼 레벨 번호 (configs/curriculum.yaml의 levels 순서, 0부터)
+    - CURRICULUM_START_FRACTION: 지금 레벨의 출발점 비율 f (1이면 원래 출발점)
+    - CURRICULUM_LEVEL_SUCCESS_RATE: 지금 레벨의 최근 에피소드 성공률 (승급 판단 값, 복습 에피소드 제외)
     """
 
     TRAIN_EPISODE_REWARD = "train/episode_reward"
@@ -65,6 +68,9 @@ class Tags:
     EVAL_SUCCESS_RATE = "eval/success_rate"
     EVAL_MEAN_TIME_SEC = "eval/mean_time_sec"
     CURRICULUM_STAGE = "curriculum/stage"
+    CURRICULUM_LEVEL = "curriculum/level"
+    CURRICULUM_START_FRACTION = "curriculum/start_fraction"
+    CURRICULUM_LEVEL_SUCCESS_RATE = "curriculum/level_success_rate"
 
     @staticmethod
     def reward(term: str) -> str:
