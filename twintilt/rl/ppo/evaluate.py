@@ -43,7 +43,7 @@ def evaluate(
         reward.add(stats.reward_total)
         tilt_change.add(stats.summary()[Tags.ENV_TILT_CHANGE_MEAN_DEG])
         if stats.success:
-            time_sec.add(stats.length * env.core.control_period_sec)
+            time_sec.add(stats.length * env.unwrapped.core.control_period_sec)
     return EvalResult(
         episodes, success.mean, time_sec.mean, reward.mean, tilt_change.mean
     )

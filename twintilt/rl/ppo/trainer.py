@@ -2,6 +2,8 @@
 
 - 기록: B의 `RunLoggerCallback`(에피소드 태그) + 업데이트마다 손실 태그 (twintilt.rl.logger.Tags)
 - 평가: `eval_every_steps`마다, 그리고 마지막에 결정적 평가. 가장 좋으면 best.zip
+- 커리큘럼(선택): 끝난 에피소드를 `CurriculumScheduler`에 넘기고, 레벨이 오르면
+  모든 학습 환경(`CurriculumEnv`)의 레벨을 바꾼다. 평가 환경은 마지막 레벨에 고정한다
 - 저장: 업데이트마다 last.zip, `checkpoint_every_steps`마다 step_<N>.zip.
   체크포인트 옆 <이름>.json에 설정, ENV_VERSION, step, 최고 평가 결과를 남긴다
 """
@@ -21,6 +23,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from twintilt.envs import ENV_VERSION
 from twintilt.envs.env_single import MazeTiltSingleEnv
+from twintilt.rl.curriculum import LEVEL_KEY, CurriculumScheduler, episode_result
 from twintilt.rl.logger import RunLogger, RunLoggerCallback, Tags
 from twintilt.rl.mappo.evaluate import EvalResult
 from twintilt.rl.ppo.config import PpoConfig
@@ -61,15 +64,24 @@ class PpoTrainer:
         logger: RunLogger,
         seed: int,
         device: str = "cpu",
+        eval_env_fn: Callable[[], MazeTiltSingleEnv] | None = None,
+        curriculum: CurriculumScheduler | None = None,
     ) -> None:
+        """
+        Args:
+            env_fn: 학습 환경을 만드는 함수. 커리큘럼을 쓰면 CurriculumEnv를 돌려준다.
+            eval_env_fn: 평가 환경. None이면 env_fn.
+            curriculum: 커리큘럼 스케줄러. None이면 env_fn의 미로 하나로 학습한다.
+        """
         self.config = config
+        self.curriculum = curriculum
         self.logger = logger
         self.seed = seed
         self.device = device
         torch.set_num_threads(config.torch_threads)
         vec_cls = SubprocVecEnv if config.subproc_env else DummyVecEnv
         self.vec_env = vec_cls([env_fn] * config.n_envs)
-        self.eval_env = env_fn()
+        self.eval_env = (eval_env_fn or env_fn)()
         self.model = PPO(
             "MlpPolicy",
             self.vec_env,
@@ -141,6 +153,8 @@ class PpoTrainer:
         previous = self._previous_step
         if step == previous:  # 첫 롤아웃 전에는 아직 업데이트가 없다
             return
+        if self.curriculum is not None:
+            self.log_curriculum(step)
         values = self.model.logger.name_to_value
         for key, tag, sign in SB3_LOSS_KEYS:
             if key in values:
@@ -157,6 +171,34 @@ class PpoTrainer:
         self._last_result = result
         if self._progress is not None:
             self._progress(step, result)
+
+    def _on_episodes_end(self, infos, dones) -> None:
+        """끝난 에피소드를 커리큘럼에 넘긴다. 레벨이 오르면 학습 환경의 레벨을 바꾼다."""
+        if self.curriculum is None:
+            return
+        for info, done in zip(infos, dones, strict=True):
+            if not (done and LEVEL_KEY in info):
+                continue
+            if self.curriculum.on_episode_end(*episode_result(info)):
+                self.vec_env.env_method("set_level", self.curriculum.level_index)
+                self.log_curriculum(self.global_step)
+                print(
+                    f"커리큘럼: step {self.global_step} → "
+                    f"레벨 {self.curriculum.level_index} ({self.curriculum.level.label})",
+                    flush=True,
+                )
+
+    def log_curriculum(self, step: int) -> None:
+        cur = self.curriculum
+        self.logger.log_scalar(Tags.CURRICULUM_LEVEL, cur.level_index, step)
+        self.logger.log_scalar(Tags.CURRICULUM_STAGE, cur.level.stage, step)
+        self.logger.log_scalar(
+            Tags.CURRICULUM_START_FRACTION, cur.level.start_fraction, step
+        )
+        if cur.episodes_at_level:
+            self.logger.log_scalar(
+                Tags.CURRICULUM_LEVEL_SUCCESS_RATE, cur.success_rate, step
+            )
 
     def _crossed(self, previous: int, every: int) -> bool:
         return self.global_step // every > previous // every
@@ -190,6 +232,9 @@ class PpoTrainer:
             "global_step": self.global_step,
             "seed": self.seed,
             "best": None if self.best is None else vars(self.best),
+            "curriculum": None
+            if self.curriculum is None
+            else self.curriculum.state_dict(),
         }
         # 쓰다가 끊겨도 이전 파일이 남게 임시 파일에 쓰고 바꾼다.
         # 확장자가 있으면 SB3가 .zip을 덧붙이지 않는다
@@ -221,6 +266,11 @@ class PpoTrainer:
             raise ValueError(f"체크포인트와 학습 설정이 다릅니다: {different}")
         self.model = PPO.load(path, env=self.vec_env, device=self.device)
         self.best = None if meta["best"] is None else EvalResult(**meta["best"])
+        if self.curriculum is not None:
+            if meta.get("curriculum") is None:
+                raise ValueError("커리큘럼 없이 학습한 체크포인트다")
+            self.curriculum.load_state_dict(meta["curriculum"])
+            self.vec_env.env_method("set_level", self.curriculum.level_index)
         self._resumed = True
 
     def close(self) -> None:
@@ -248,6 +298,7 @@ class _Hook(BaseCallback):
         self.trainer._after_update()
 
     def _on_step(self) -> bool:
+        self.trainer._on_episodes_end(self.locals["infos"], self.locals["dones"])
         return True
 
     def _on_training_end(self) -> None:

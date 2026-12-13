@@ -149,18 +149,26 @@ def run_final_eval(run: Run, episodes: int, seed: int) -> FinalEval | None:
     """best 체크포인트를 그 실행의 환경·보상 설정으로 평가하고 final_eval.json에 저장한다.
 
     체크포인트가 없으면 None. 같은 seed면 같은 출발 위치들로 평가한다.
+    커리큘럼으로 학습한 실행은 마지막 레벨로 평가한다 (4단계면 학습에서 안 본 무작위 미로들).
     """
     from twintilt.envs.reward import RewardConfig
     from twintilt.sim.maze_gen import curriculum_maze
 
-    maze = curriculum_maze(run.stage)
+    curriculum = run.config.get("curriculum")
     env_config = run.config["env"]
     reward_config = RewardConfig(**run.config["reward"])
-    if run.algo == "ppo":
+    if curriculum is not None:
+        if run.algo != "ppo":
+            return None  # MAPPO 커리큘럼 평가는 아직 없다
         result, checkpoint = _eval_ppo(
-            run, maze, env_config, reward_config, episodes, seed
+            run, None, env_config, reward_config, episodes, seed, curriculum
+        )
+    elif run.algo == "ppo":
+        result, checkpoint = _eval_ppo(
+            run, curriculum_maze(run.stage), env_config, reward_config, episodes, seed
         )
     elif run.algo == "mappo":
+        maze = curriculum_maze(run.stage)
         result, checkpoint = _eval_mappo(
             run, maze, env_config, reward_config, episodes, seed
         )
@@ -183,7 +191,7 @@ def run_final_eval(run: Run, episodes: int, seed: int) -> FinalEval | None:
     return final
 
 
-def _eval_ppo(run, maze, env_config, reward_config, episodes, seed):
+def _eval_ppo(run, maze, env_config, reward_config, episodes, seed, curriculum=None):
     from stable_baselines3 import PPO
 
     from twintilt.envs.env_single import MazeTiltSingleEnv
@@ -195,6 +203,11 @@ def _eval_ppo(run, maze, env_config, reward_config, episodes, seed):
         return None, ""
     model = PPO.load(path, device="cpu")
     env = MazeTiltSingleEnv(maze, env_config, reward_config)
+    if curriculum is not None:
+        from twintilt.rl.curriculum import CurriculumConfig, CurriculumEnv
+
+        config = CurriculumConfig.from_dict(curriculum)
+        env = CurriculumEnv(env, config, len(config.levels) - 1, eval=True)
     try:
         return evaluate(model, env, episodes, seed), BEST_CHECKPOINT
     finally:
