@@ -1,0 +1,26 @@
+# 단일 정책 PPO 하이퍼파라미터 (twintilt/rl/ppo/config.py). 코드 기본값과 같게 둔다 (CONVENTIONS.md 9.3절).
+# 학습 조건(환경·보상)이 아니므로 바꿔도 ENV_VERSION을 올리지 않는다.
+# MAPPO(configs/mappo.yaml)와 비교하려고 겹치는 값은 같게 둔다. step은 환경 스텝 수(병렬 환경 합)다.
+
+total_steps: 5000000        # MAPPO와의 비교 실험은 같은 값을 쓴다
+n_envs: 8
+n_steps: 256                # 환경마다
+epochs: 10
+num_minibatches: 4          # SB3 batch_size = n_envs × n_steps / num_minibatches
+lr: 0.0003
+clip_range: 0.2
+gamma: 0.99
+gae_lambda: 0.95
+ent_coef: 0.0
+vf_coef: 0.5
+max_grad_norm: 0.5
+hidden_sizes: [64, 64]      # tanh, actor와 critic 따로
+log_std_init: 0.0
+
+subproc_env: true           # 병렬 환경을 프로세스로 나눠 돌린다 (false면 한 프로세스에서 차례로)
+
+eval_every_steps: 100000
+eval_episodes: 20           # 학습 중 평가. 최종 지표는 100회로 잰다 (README)
+eval_seed: 10000
+checkpoint_every_steps: 500000
+torch_threads: 1            # 작은 MLP는 1이 빠르다
