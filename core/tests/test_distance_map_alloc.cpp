@@ -1,11 +1,14 @@
-// 거리맵 조회와 IK가 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간 루프)
+// 거리맵 조회, IK, 안전 기능이 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간
+// 루프)
 #include <gtest/gtest.h>
 
 #include <cstdlib>
 #include <new>
 
 #include "twintilt/control/ik_controller.hpp"
+#include "twintilt/control/safety.hpp"
 #include "twintilt/sim/distance_map.hpp"
+#include "twintilt/testing/fr5_home.hpp"
 
 namespace {
 long g_allocations = 0;
@@ -46,15 +49,32 @@ TEST(DistanceMapRealtime, QueryDoesNotAllocate) {
 TEST(IkControllerRealtime, SolveDoesNotAllocate) {
   using namespace twintilt::control;
   const IkController ik(DefaultIkControllerConfig());
-  JointVector home;
-  home << 0.316045, -1.127391, -2.125570, -1.459424, 1.570792, 0.316049;
-  DualJoints q = {home, home};
+  DualJoints q = twintilt::testing::Fr5HomeJoints();
 
   const long before = g_allocations;
   for (int i = 0; i < 100; ++i) {
     q = ik.Solve(Eigen::Vector2d(0.002 * i, -0.001 * i), q).joints_rad;
   }
   EXPECT_EQ(g_allocations - before, 0);
+}
+
+TEST(SafetyRealtime, StepDoesNotAllocate) {
+  using namespace twintilt::control;
+  SafetyFilter safety(SafetyConfig{}, DefaultIkControllerConfig());
+  const DualJoints home = twintilt::testing::Fr5HomeJoints();
+  safety.OnFeedback(0, home[0], 0.0);
+  safety.OnFeedback(1, home[1], 0.0);
+  ASSERT_EQ(safety.Start(Eigen::Vector2d::Zero(), 0.0), StopReason::kNone);
+
+  const long before = g_allocations;
+  SafetyCommand command;
+  for (int i = 1; i <= 100; ++i) {
+    safety.OnFeedback(0, home[0], 0.05 * i);
+    safety.OnFeedback(1, home[1], 0.05 * i);
+    command = safety.Step(Eigen::Vector2d(0.2, -0.2), 0.05 * i);
+  }
+  EXPECT_EQ(g_allocations - before, 0);
+  EXPECT_EQ(command.stop, StopReason::kNone);
 }
 
 }  // namespace
