@@ -8,6 +8,8 @@ import mujoco
 import numpy as np
 import pytest
 
+from twintilt.sim.fr5_ik import solve_ik, tilt_rotation, tilted_targets
+from twintilt.sim.fr5_mirror import DualArmMirror
 from twintilt.sim.fr5_model import ARMS, build_dual_model
 from twintilt.sim.maze_model import REPO_ROOT, load_maze
 
@@ -24,50 +26,6 @@ def _home(model: mujoco.MjModel) -> mujoco.MjData:
     mujoco.mj_resetDataKeyframe(model, data, model.key("home").id)
     mujoco.mj_forward(model, data)
     return data
-
-
-def _solve_ik(model, data, arm, target_pos, target_mat) -> np.ndarray:
-    """arm의 grasp site를 목표 자세로 옮기는 관절각 (시험용 수치 IK)."""
-    joints = [model.joint(f"{arm}_j{i}").id for i in range(1, 7)]
-    qadr, vadr = model.jnt_qposadr[joints], model.jnt_dofadr[joints]
-    site = model.site(f"{arm}_grasp").id
-    jac = np.zeros((6, model.nv))
-    for _ in range(100):
-        mujoco.mj_kinematics(model, data)
-        mujoco.mj_comPos(model, data)
-        mat = data.site_xmat[site].reshape(3, 3)
-        err_rot = 0.5 * sum(np.cross(mat[:, i], target_mat[:, i]) for i in range(3))
-        err = np.r_[target_pos - data.site_xpos[site], err_rot]
-        if np.linalg.norm(err) < 1e-6:
-            break
-        mujoco.mj_jacSite(model, data, jac[:3], jac[3:], site)
-        j = jac[:, vadr]
-        data.qpos[qadr] += j.T @ np.linalg.solve(j @ j.T + 1e-8 * np.eye(6), err)
-    assert np.linalg.norm(err) < 1e-4, f"{arm} IK 실패"
-    low, high = model.jnt_range[joints].T
-    q = data.qpos[qadr].copy()
-    assert np.all(q > low) and np.all(q < high), f"{arm} 관절 한계: {np.degrees(q)}"
-    return q
-
-
-def _tilted_targets(model, data, pitch, roll):
-    """판을 중심 기준으로 (pitch, roll) 기울였을 때 두 손의 목표 자세."""
-    quat_p, quat_r, quat = np.zeros(4), np.zeros(4), np.zeros(4)
-    mujoco.mju_axisAngle2Quat(quat_p, np.array([0.0, 1.0, 0.0]), pitch)
-    mujoco.mju_axisAngle2Quat(quat_r, np.array([-1.0, 0.0, 0.0]), roll)
-    mujoco.mju_mulQuat(quat, quat_p, quat_r)
-    rot = np.zeros(9)
-    mujoco.mju_quat2Mat(rot, quat)
-    rot = rot.reshape(3, 3)
-    board = data.body("board")
-    home_rot = board.xmat.reshape(3, 3)
-    targets = {}
-    for arm, side in zip(ARMS, ("l", "r"), strict=True):
-        grip = data.site(f"grip_{side}")
-        offset = home_rot.T @ (grip.xpos - board.xpos)
-        mat = rot @ home_rot.T @ grip.xmat.reshape(3, 3)
-        targets[arm] = (board.xpos + rot @ offset, mat)
-    return targets
 
 
 def test_home_grips_handles(model):
@@ -98,10 +56,10 @@ def test_home_holds_board_level(model):
 def test_arms_reach_tilt_limits(model, pitch_deg, roll_deg):
     home = _home(model)
     pitch, roll = np.radians(pitch_deg), np.radians(roll_deg)
-    targets = _tilted_targets(model, home, pitch, roll)
+    targets = tilted_targets(model, home, tilt_rotation(pitch, roll))
 
     data = _home(model)
-    goal = {a: _solve_ik(model, data, a, *targets[a]) for a in ARMS}
+    goal = {a: solve_ik(model, data, a, *targets[a]) for a in ARMS}
 
     # 구동기 목표를 2초에 걸쳐 옮기고 1초 기다린다
     data = _home(model)
@@ -118,3 +76,17 @@ def test_arms_reach_tilt_limits(model, pitch_deg, roll_deg):
     want = [np.cos(roll) * np.sin(pitch), np.sin(roll), np.cos(roll) * np.cos(pitch)]
     assert np.degrees(np.arccos(np.clip(up @ want, -1, 1))) < 0.3
     assert data.ncon == 0
+
+
+def test_mirror_follows_board_and_ball():
+    mirror = DualArmMirror(load_maze(REPO_ROOT / "configs" / "mazes" / "real.yaml"))
+    rot = tilt_rotation(np.radians(10), np.radians(-5))
+    joints = mirror.update(rot, (0.05, -0.03, 0.02))
+    board = mirror.data.body("board")
+    np.testing.assert_allclose(board.xmat.reshape(3, 3), rot, atol=1e-6)
+    ball = rot.T @ (mirror.data.body("ball").xpos - board.xpos)
+    np.testing.assert_allclose(ball, (0.05, -0.03, 0.02), atol=1e-6)
+    for arm, side in zip(ARMS, ("l", "r"), strict=True):
+        grasp = mirror.data.site(f"{arm}_grasp").xpos
+        assert np.linalg.norm(grasp - mirror.data.site(f"grip_{side}").xpos) < 1e-4
+        assert joints[arm].shape == (6,)
