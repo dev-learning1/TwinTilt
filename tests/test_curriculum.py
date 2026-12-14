@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
+from twintilt.envs.env_multi import MazeTiltMultiEnv
 from twintilt.envs.env_single import MazeTiltSingleEnv
 from twintilt.envs.obs import load_env_config
 from twintilt.rl.curriculum import (
@@ -20,6 +21,7 @@ from twintilt.rl.curriculum import (
     load_curriculum_config,
 )
 from twintilt.rl.logger import InMemoryWriter, RunLogger, Tags
+from twintilt.rl.mappo.curriculum_env import CurriculumMultiEnv
 from twintilt.rl.ppo.config import PpoConfig
 from twintilt.rl.ppo.trainer import LAST_CHECKPOINT, PpoTrainer, load_checkpoint_meta
 from twintilt.sim.maze_gen import curriculum_maze, start_along_path
@@ -173,6 +175,23 @@ def test_env_options_maze_overrides():
     env = CurriculumEnv(short_single(), SMALL)
     _, info = env.reset(seed=0, options={"maze": curriculum_maze(2)})
     assert info["maze"] == "curriculum_2_l"
+
+
+@pytest.mark.parametrize("eval_mode", [False, True])
+def test_multi_env_picks_same_levels_and_mazes_as_single_env(eval_mode):
+    """PPO와 MAPPO를 비교하려면 같은 seed에서 레벨·미로·출발점 노이즈가 같아야 한다."""
+    config = CurriculumConfig(review_prob=0.5)
+    last = len(config.levels) - 1
+    single = CurriculumEnv(short_single(), config, last, eval=eval_mode)
+    multi = CurriculumMultiEnv(MazeTiltMultiEnv(), config, last, eval=eval_mode)
+    for i in range(20):
+        seed = 3 if i == 0 else None
+        obs, info = single.reset(seed=seed)
+        multi_obs, infos = multi.reset(seed=seed)
+        assert infos["arm_l"][LEVEL_KEY] == info[LEVEL_KEY]
+        assert infos["arm_l"]["maze"] == info["maze"]
+        np.testing.assert_array_equal(multi_obs["arm_l"], obs)
+    multi.close()
 
 
 PPO_SMALL = PpoConfig(

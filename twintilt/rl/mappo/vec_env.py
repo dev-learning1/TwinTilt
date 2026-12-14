@@ -102,10 +102,23 @@ class SerialVecEnv:
         for env in self.envs:
             env.close()
 
+    def set_level(self, level_index: int) -> None:
+        """모든 환경의 커리큘럼 레벨을 바꾼다 (CurriculumMultiEnv). 다음 reset부터 적용된다."""
+        for env in self.envs:
+            env.set_level(level_index)
+
     def rng_states(self) -> list[Any]:
-        """환경별 출발 노이즈 난수 상태 (체크포인트용)."""
-        return [env._rng.bit_generator.state for env in self.envs]
+        """환경별 난수 상태 (체크포인트용). 커리큘럼 환경은 미로 고르기 난수도 담는다."""
+        return [
+            env.rng_state()
+            if hasattr(env, "rng_state")
+            else env._rng.bit_generator.state
+            for env in self.envs
+        ]
 
     def set_rng_states(self, states: list[Any]) -> None:
         for env, state in zip(self.envs, states):
-            env._rng.bit_generator.state = state
+            if hasattr(env, "set_rng_state"):
+                env.set_rng_state(state)
+            else:
+                env._rng.bit_generator.state = state

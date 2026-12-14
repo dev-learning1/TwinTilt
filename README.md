@@ -131,6 +131,7 @@ ctest --test-dir build
 # 학습 (시드 0, 1, 2)
 python scripts/train_ppo.py   --config configs/ppo.yaml   --seed 0
 python scripts/train_mappo.py --config configs/mappo.yaml --seed 0
+python scripts/train_mappo.py --curriculum --seed 0 --exp-id mappo-curriculum   # PPO도 --curriculum
 tensorboard --logdir runs
 
 # 평가 (100회 자동 측정) · 정책 내보내기

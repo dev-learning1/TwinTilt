@@ -158,9 +158,10 @@ def run_final_eval(run: Run, episodes: int, seed: int) -> FinalEval | None:
     env_config = run.config["env"]
     reward_config = RewardConfig(**run.config["reward"])
     if curriculum is not None:
-        if run.algo != "ppo":
-            return None  # MAPPO 커리큘럼 평가는 아직 없다
-        result, checkpoint = _eval_ppo(
+        evaluators = {"ppo": _eval_ppo, "mappo": _eval_mappo}
+        if run.algo not in evaluators:
+            raise ValueError(f"모르는 algo: {run.algo}")
+        result, checkpoint = evaluators[run.algo](
             run, None, env_config, reward_config, episodes, seed, curriculum
         )
     elif run.algo == "ppo":
@@ -214,7 +215,7 @@ def _eval_ppo(run, maze, env_config, reward_config, episodes, seed, curriculum=N
         env.close()
 
 
-def _eval_mappo(run, maze, env_config, reward_config, episodes, seed):
+def _eval_mappo(run, maze, env_config, reward_config, episodes, seed, curriculum=None):
     from twintilt.envs.env_multi import MazeTiltMultiEnv
     from twintilt.rl.mappo.evaluate import evaluate
     from twintilt.rl.mappo.policy import MultiAgentPolicy
@@ -235,6 +236,12 @@ def _eval_mappo(run, maze, env_config, reward_config, episodes, seed):
     policy.load_state_dict(data["policy"])
     policy.eval()
     env = MazeTiltMultiEnv(maze, env_config, reward_config)
+    if curriculum is not None:
+        from twintilt.rl.curriculum import CurriculumConfig
+        from twintilt.rl.mappo.curriculum_env import CurriculumMultiEnv
+
+        config = CurriculumConfig.from_dict(curriculum)
+        env = CurriculumMultiEnv(env, config, len(config.levels) - 1, eval=True)
     try:
         return evaluate(policy, env, episodes, seed), BEST_CHECKPOINT
     finally:
