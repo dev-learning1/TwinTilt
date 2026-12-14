@@ -14,8 +14,9 @@
 <mujoco model="maze_board">
   <compiler angle="radian" autolimits="true"/>
 
-  <!-- 제어 20Hz, 물리 스텝 0.002s (한 제어 스텝에 25번) - obs_spec 5절 -->
-  <option timestep="0.002" integrator="implicitfast"/>
+  <!-- 제어 20Hz, 물리 스텝 0.001s (한 제어 스텝에 50번) - obs_spec 5절.
+       0.002 s에서는 단단한 벽(아래 maze_wall)에 공이 파고든다 (ENV_VERSION 2, docs/bounce_check.md) -->
+  <option timestep="0.001" integrator="implicitfast"/>
 
   <visual>
     <global offwidth="1280" offheight="960"/>
@@ -27,9 +28,12 @@
       <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" rgba="0.95 0.93 0.88 1"/>
     </default>
     <!-- 벽 (maze_model.py가 이 class로 외벽·내부 벽을 만든다)
-         solref 0.005: 기본값(0.02)이면 공이 구석에 부딪힐 때 3 mm 벽에 1.7 mm까지 파고든다. 0.005는 물리 스텝(0.002 s)의 2배보다 크다 -->
+         solref -300000 -250 (강성, 감쇠를 직접 지정): 반발 0.46~0.61, 파고듦 최대 2.7 mm < 벽 두께 3 mm
+         (처음 속도 0.08~2.5 m/s, 물리 스텝 0.001 s, B 측정 12.13, scripts/check_bounce.py measure).
+         예전 값 0.005 1은 반발 0.10~0.22로 거의 튀지 않아 공을 벽에 박아 멈추는 전략이 통했다 (ENV_VERSION 2).
+         priority 1: 공의 solref와 섞지 않고 벽 값을 쓴다 -->
     <default class="maze_wall">
-      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="0.005 1" rgba="0.25 0.25 0.25 1"/>
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="-300000 -250" priority="1" rgba="0.25 0.25 0.25 1"/>
     </default>
     <!-- 보이기만 하고 충돌하지 않는 부품 -->
     <default class="visual">

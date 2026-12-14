@@ -2,6 +2,7 @@
 
 import math
 
+import mujoco
 import numpy as np
 import pytest
 import twintilt_core
@@ -142,6 +143,7 @@ def test_success_when_ball_reaches_exit(core):
     result = core.step([0, 0, 0, 0])
     assert result.terminated and not result.truncated
     assert result.info["is_success"]
+    assert result.info["exit_entry_speed_mps"] < 0.01  # 정지 상태로 들어간 것으로 본다
     assert result.reward.success == core.reward_config.success_reward
     with pytest.raises(RuntimeError):
         core.step([0, 0, 0, 0])  # 끝난 뒤에는 reset 필요
@@ -158,17 +160,59 @@ def test_timeout_after_max_steps(core):
     assert result.info["step"] == 1200
 
 
-def test_success_speed_cap(env_config):
-    """속도 상한을 켜면 빠르게 지나가는 공은 성공으로 치지 않는다 (obs_spec 9절 3번)."""
-    cfg = {
-        **env_config,
-        "episode": {**env_config["episode"], "success_max_speed_mps": 1e-6},
-    }
-    core = MazeTiltCore(env_config=cfg)
-    core.reset(np.random.default_rng(0), start_m=core.maze.exit_m)
+def _place_ball(core, xy_m, vel_xy_mps=(0.0, 0.0)):
+    """판이 수평일 때 공을 판 좌표 xy_m에 놓고 속도를 준다 (회전 없음)."""
+    origin = core.data.site("board_origin").xpos
+    qadr = core.model.joint("ball_free").qposadr[0]
+    vadr = core.model.joint("ball_free").dofadr[0]
+    core.data.qpos[qadr : qadr + 2] = origin[:2] + np.asarray(xy_m)
+    core.data.qvel[vadr : vadr + 6] = [*vel_xy_mps, 0, 0, 0, 0]
+    mujoco.mj_forward(core.model, core.data)
+
+
+def test_fast_entry_fails_then_slow_reentry_succeeds(core):
+    """출구 원에 들어가는 순간 속도로 판정한다. 빠르면 실패로 끝내지 않고, 나갔다가 천천히 다시 들어오면 성공 (obs_spec 6절)."""
+    cap = core.episode_config.success_max_speed_mps
+    ex, ey = core.maze.exit_m
+    r = core.maze.exit_radius_m
+    core.reset(np.random.default_rng(0))
+
+    # 원 밖에서 출구 쪽으로 빠르게 굴린다
+    _place_ball(core, (ex + r + 0.005, ey), (-0.8, 0.0))
+    result = core.step([0, 0, 0, 0])
+    entry = result.info["exit_entry_speed_mps"]
+    assert entry > cap
+    assert not result.info["is_success"] and not result.terminated
+
+    # 원 밖으로 옮겨 한 스텝 (원 밖으로 나간 것으로 기록)
+    _place_ball(core, (ex + r + 0.020, ey))
+    result = core.step([0, 0, 0, 0])
+    assert result.info["exit_entry_speed_mps"] is None
+    assert not result.terminated
+
+    # 천천히 다시 들어간다
+    _place_ball(core, (ex + r + 0.002, ey), (-0.1, 0.0))
     for _ in range(5):
-        result = core.step([1, 1, -1, 1])
-    assert not result.info["is_success"]
+        result = core.step([0, 0, 0, 0])
+        if result.terminated:
+            break
+    assert result.info["is_success"]
+    assert result.info["exit_entry_speed_mps"] <= cap
+
+
+def test_wall_brake_in_exit_is_not_success():
+    """실제 미로 출구 모서리: 빠르게 들어가 외벽에 튕겨 느려져도 성공이 아니다 (12.14 벽 브레이크 문제)."""
+    core = MazeTiltCore(curriculum_maze(3))
+    ex, ey = core.maze.exit_m
+    r = core.maze.exit_radius_m
+    core.reset(np.random.default_rng(0))
+    _place_ball(core, (ex + r + 0.003, ey), (-0.6, 0.0))  # 왼쪽 외벽 쪽으로
+    speeds = []
+    for _ in range(10):
+        result = core.step([0, 0, 0, 0])
+        speeds.append(result.info["exit_entry_speed_mps"])
+        assert not result.info["is_success"]
+    assert speeds[0] > core.episode_config.success_max_speed_mps
 
 
 def test_maze_switch_on_reset(core):
