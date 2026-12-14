@@ -5,10 +5,11 @@ Gymnasium·PettingZoo 래퍼(`env_single.py`, `env_multi.py`)는 행동을 4차�
 결과를 각 라이브러리 형식으로 바꾸기만 한다.
 
 - 행동 4차원 → Δθ → 누적 목표 기울기: C++ `tilt_action` (obs_spec 4절)
-- 물리: 제어 한 스텝(0.05 s)에 MuJoCo 25스텝 (obs_spec 5절)
+- 물리: 제어 한 스텝(0.05 s)에 MuJoCo 50스텝 (obs_spec 5절)
 - 관측 11차원: C++ `ObsBuilder` + 거리맵 (obs_spec 3절)
 - 보상: `reward.py` (obs_spec 7절)
-- 시작·성공·시간 초과·판 밖 종료 (obs_spec 6절)
+- 시작·성공·시간 초과·판 밖 종료 (obs_spec 6절). 성공은 공이 출구 원에 들어가는 순간의 속도로 판정하므로
+  출구 근처에서는 물리 스텝마다 원 진입을 확인한다
 """
 
 from __future__ import annotations
@@ -45,6 +46,11 @@ ENV_YAML = REPO_ROOT / "configs" / "env.yaml"
 REWARD_YAML = REPO_ROOT / "configs" / "reward.yaml"
 DEFAULT_MAZE_YAML = REPO_ROOT / "configs" / "mazes" / "curriculum_1_empty.yaml"
 
+# 출구 원 진입을 물리 스텝마다 확인할지 정하는 거리 여유. 공이 한 제어 스텝 동안 (지금 속도 + 이 값)으로
+# 움직여도 원에 닿지 못하면 확인을 건너뛰고 한 번에 진행한다 [m/s]. 15° 경사에서 0.05 s 동안 붙는 속도는
+# 0.1 m/s 미만이므로 넉넉하게 잡았다
+EXIT_CHECK_SPEED_MARGIN_MPS = 1.0
+
 # 공 중심이 판 안쪽 경계에서 이만큼 더 나가거나 바닥 아래로 내려가면 판 밖으로 본다 [m] (obs_spec 6절)
 OFF_BOARD_MARGIN_M = 0.010
 
@@ -69,6 +75,8 @@ class InfoKeys:
     BALL_OFF_BOARD = "ball_off_board"  # 생기면 버그 (obs_spec 6절)
     DELTA_TILT_RAD = "delta_tilt_rad"  # step만
     REWARD_TERMS = "reward_terms"  # step만
+    # 이번 스텝에 공이 출구 원에 들어간 순간의 속도 [m/s]. 들어가지 않았으면 None. step만
+    EXIT_ENTRY_SPEED_MPS = "exit_entry_speed_mps"
 
 
 @dataclass(frozen=True)
@@ -171,6 +179,7 @@ class MazeTiltCore:
         self.tilt_target_rad = np.zeros(2)
         self.ball_pos_m = np.zeros(2)
         self.path_dist_m = 0.0
+        self.in_exit = False  # 공이 출구 원 안에 있는지 (원 진입 판정용)
         self.needs_reset = True
 
     # ── 에피소드 ────────────────────────────────────────────────
@@ -209,6 +218,8 @@ class MazeTiltCore:
         self.step_count = 0
         self.tilt_target_rad = np.zeros(2)
         self.data.ctrl[self._act_ids] = self.tilt_target_rad
+        # 출발점이 원 안이어도 밖에 있던 것으로 둔다. 그러면 첫 물리 스텝에서 정지 상태로 들어간 것으로 본다
+        self.in_exit = False
         self.obs_builder.reset()
         obs = self._observe()
         self.needs_reset = False
@@ -238,13 +249,13 @@ class MazeTiltCore:
             )
         )
         self.data.ctrl[self._act_ids] = self.tilt_target_rad
-        mujoco.mj_step(self.model, self.data, nstep=self.n_substeps)
+        entry_speed = self._simulate_control_step()
         self.step_count += 1
 
         prev_path_dist_m = self.path_dist_m
         obs = self._observe()
         off_board = self._ball_off_board()
-        success = (not off_board) and self._is_success()
+        success = (not off_board) and self._is_success(entry_speed)
         truncated = self.step_count >= self.episode_config.max_steps and not (
             success or off_board
         )
@@ -261,6 +272,7 @@ class MazeTiltCore:
         info = self._info(success=success, off_board=off_board)
         info[InfoKeys.DELTA_TILT_RAD] = delta
         info[InfoKeys.REWARD_TERMS] = reward
+        info[InfoKeys.EXIT_ENTRY_SPEED_MPS] = entry_speed
         return StepResult(obs, reward, terminated, truncated, info)
 
     # ── 상태 읽기 ───────────────────────────────────────────────
@@ -330,12 +342,49 @@ class MazeTiltCore:
         self.path_dist_m = float(self.distance_map.query(self.ball_pos_m).path_dist_m)
         return self.obs_builder.build(self.ball_pos_m, self.tilt_rad())
 
-    def _is_success(self) -> bool:
-        dist = float(np.linalg.norm(self.ball_pos_m - np.asarray(self.maze.exit_m)))
-        if dist > self.maze.exit_radius_m:
+    def _exit_dist_m(self) -> float:
+        """공 중심에서 출구 중심까지 판 좌표계 거리 [m]."""
+        x, y, _ = ball_pos_board_m(self.data)
+        ex, ey = self.maze.exit_m
+        return math.hypot(x - ex, y - ey)
+
+    def _simulate_control_step(self) -> float | None:
+        """물리를 제어 한 스텝만큼 진행하고, 그사이 공이 출구 원에 들어간 순간의 속도 [m/s]를 돌려준다.
+
+        원 밖 → 안으로 넘어간 첫 물리 스텝의 속도다. 0.55 m/s 공은 제어 한 스텝(0.05 s)에 약 27 mm를 가므로
+        제어 스텝 끝에서 재면 벽에 튕겨 느려진 속도를 읽는다 (obs_spec 9절 3번). 들어가지 않았으면 None.
+        """
+        radius = self.maze.exit_radius_m
+        speed = float(np.linalg.norm(self.ball_vel_mps()))
+        reach = (speed + EXIT_CHECK_SPEED_MARGIN_MPS) * self.control_period_sec
+        if not self.in_exit and self._exit_dist_m() - radius > reach:
+            # 이번 제어 스텝 안에는 원에 닿을 수 없다
+            mujoco.mj_step(self.model, self.data, nstep=self.n_substeps)
+            return None
+
+        entry_speed = None
+        for _ in range(self.n_substeps):
+            mujoco.mj_step(self.model, self.data)
+            inside = self._exit_dist_m() <= radius
+            if inside and not self.in_exit:
+                speed = float(np.linalg.norm(self.ball_vel_mps()))
+                # 한 제어 스텝에 여러 번 들어가면 성공이 되는 진입을 먼저 쓴다
+                if entry_speed is None or (
+                    not self._is_success(entry_speed) and self._is_success(speed)
+                ):
+                    entry_speed = speed
+            self.in_exit = inside
+        return entry_speed
+
+    def _is_success(self, entry_speed: float | None) -> bool:
+        """이번 스텝에 공이 출구 원에 들어갔고 그 순간 속도가 상한 이하면 성공 (obs_spec 6절).
+
+        빠르게 들어간 공은 실패로 끝내지 않는다. 원 밖으로 나갔다가 천천히 다시 들어오면 성공이다.
+        """
+        if entry_speed is None:
             return False
         cap = self.episode_config.success_max_speed_mps
-        return cap is None or float(np.linalg.norm(self.ball_vel_mps())) <= cap
+        return cap is None or entry_speed <= cap
 
     def _ball_off_board(self) -> bool:
         x, y, z = ball_pos_board_m(self.data)

@@ -18,7 +18,7 @@ import mujoco
 import numpy as np
 import torch
 
-from twintilt.envs.core import ENV_YAML, REWARD_YAML
+from twintilt.envs.core import ENV_YAML, REWARD_YAML, InfoKeys
 from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
 from twintilt.envs.obs import load_env_config
 from twintilt.envs.reward import RewardConfig, load_reward_config
@@ -62,7 +62,7 @@ def apply_wall(
 
 
 class SpeedRecordingEnv(MazeTiltMultiEnv):
-    """성공한 순간의 공 속도 [m/s]를 `success_speeds`에 모은다."""
+    """성공한 판의 출구 원 진입 속도 [m/s]를 `success_speeds`에 모은다."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -71,7 +71,8 @@ class SpeedRecordingEnv(MazeTiltMultiEnv):
     def step(self, actions):
         result = super().step(actions)
         if result[4][AGENTS[0]]["is_success"]:
-            self.success_speeds.append(float(np.linalg.norm(self.core.ball_vel_mps())))
+            info = result[4][AGENTS[0]]
+            self.success_speeds.append(float(info[InfoKeys.EXIT_ENTRY_SPEED_MPS]))
         return result
 
 

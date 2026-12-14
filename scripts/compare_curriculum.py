@@ -23,6 +23,7 @@ import numpy as np
 from matplotlib import font_manager
 from openpyxl import load_workbook
 
+from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_multi import MazeTiltMultiEnv
 from twintilt.rl.history import find_runs, load_scalars
 from twintilt.rl.logger import Tags
@@ -99,7 +100,8 @@ def evaluate_stage(run, stage: int) -> dict[str, float | None]:
             steps += 1
         if infos["arm_l"]["is_success"]:
             times.append(steps * env.core.control_period_sec)
-            speeds.append(float(np.linalg.norm(env.core.ball_vel_mps())))
+            # 성공 판정에 쓴 속도 = 출구 원 진입 순간 속도 (obs_spec 6절)
+            speeds.append(float(infos["arm_l"][InfoKeys.EXIT_ENTRY_SPEED_MPS]))
     env.close()
     return {
         "success_rate": len(times) / EPISODES,
