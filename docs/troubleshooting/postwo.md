@@ -11,6 +11,7 @@
 | TS-SIM-05 | v2 벽 후보 값의 파고듦이 기준(3mm)을 넘음 | MINOR | RESOLVED |
 | TS-CONTROL-01 | 안전 기능의 관절 속도 한계가 정책의 최대 행동을 막음 | MINOR | RESOLVED |
 | TS-RL-01 | 학습 기록 읽기를 합친 뒤 곡선 값이 달라짐 | MINOR | RESOLVED |
+| TS-RL-02 | 실행 히스토리를 갱신하면 다른 PC의 학습 기록이 지워짐 | MAJOR | RESOLVED |
 | TS-INFRA-01 | MuJoCo 브리지를 다시 띄우면 열린 화면의 영상이 멈춤 | MINOR | RESOLVED |
 | TS-BUILD-01 | ROS를 source한 셸에서 pytest가 `lark` 오류로 실패 | MINOR | WORKAROUND |
 
@@ -113,3 +114,15 @@
   - 시험 통과
   - 학습한 정책 10에피소드(827스텝)를 통과시켜 줄인 스텝 0개, 정지 0번
 - 영향: 실물 적용 전에 시험에서 잡았다. 그대로 두면 실물에서만 동작이 느려져 시뮬레이션과 달라진다.
+
+## TS-RL-02: 실행 히스토리를 갱신하면 다른 PC의 기록이 지워짐
+
+- 날짜: 2026.12.14
+- 심각도 / 상태: MAJOR / RESOLVED
+- 증상: `update_run_history.py`를 팀원 B의 PC에서 돌리면 `run_history.xlsx`에서 팀원 A의 PPO 실행 7개와 메모가 빠진다. 실행하기 전에 코드를 읽다가 발견해 실제로 지워지지는 않았다.
+- 원인 (확인됨): 스크립트가 이 PC의 `runs/`만 읽어 엑셀을 새로 만들었고, 기존 파일에서는 메모만 가져왔다. `runs/`는 git에 없어 PC마다 다르다.
+- 해결: 이 PC에 없는 실행의 행과 평가 곡선을 기존 엑셀에서 옮긴다.
+- 해결 판단 근거:
+  - 빈 `runs/`로 다시 만든 복사본의 실행 기록·요약·평가 곡선 시트가 원본과 행 단위로 같음
+  - 실제 갱신 뒤 실행 15개 (이 PC 8, 기존 7), A의 메모 유지
+  - 회귀 시험 추가: `test_rows_from_another_pc_are_kept`
