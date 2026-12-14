@@ -1,7 +1,7 @@
 # 관문 1: 벽 없는 판에서 성공
 
 > 2026.12.14 작성. **시뮬레이션 결과다.** `ENV_VERSION 2` (출구 원 진입 순간 속도 0.3 m/s 이하면 성공).
-> PPO는 끝났고, MAPPO는 B의 v2 재학습(12.15~16) 뒤 4절에 채운다.
+> PPO(A)와 MAPPO(B) 모두 v2 재학습 결과다.
 
 ## 1. 기준
 
@@ -20,7 +20,7 @@
 | 정책 | 커리큘럼 학습(`configs/curriculum.yaml`, 1단계 → … → 4단계)의 best 체크포인트. 1단계만 학습한 정책이 아니다 |
 | 학습 | 300만 스텝, 시드 0·1·2 |
 | 평가 | `scripts/evaluate.py`, 1단계 미로, 결정적 행동, seed 20000, 100회. PPO와 MAPPO는 같은 출발 위치로 평가된다 |
-| 실행 | PPO: `ppo/env-v2/ppo-curriculum_s0~2` (A의 PC, 학습 커밋 8ed53ff, 평가 커밋 9ccf633) |
+| 실행 | PPO: `ppo/env-v2/ppo-curriculum_s0~2` (A의 PC, 학습 커밋 8ed53ff, 평가 커밋 9ccf633). MAPPO: `mappo/env-v2/mappo-curriculum_s0~2` (B의 PC, 학습 커밋 8399fec, 평가 커밋 e6138d3. `-dirty`는 추적 안 하는 `configs/domain_bridge/` 때문) |
 
 ## 3. PPO 결과
 
@@ -40,18 +40,24 @@
 
 ## 4. MAPPO 결과
 
-B의 v2 재학습 뒤 아래 명령으로 채운다. 표 형식은 3절과 같다.
+| 시드 | 성공률 | 평균 도달 시간 | 첫 진입에 성공 | 첫 진입 속도 (중앙값) | 기울기 변화 | 1단계 통과 (2단계 승급) 스텝 |
+|---|---|---|---|---|---|---|
+| 0 | 100% | 2.32 s | 0% | 0.39 m/s | 0.68°/스텝 | 45,360 |
+| 1 | 100% | 2.84 s | 0% | 0.36 m/s | 0.84°/스텝 | 46,904 |
+| 2 | 100% | 1.62 s | 100% | 0.24 m/s | 0.32°/스텝 | 35,112 |
+| 평균 | **100%** | 2.26 s | 33% | 0.33 m/s | 0.61°/스텝 | 42,459 |
 
-```bash
-python scripts/evaluate.py --exp mappo-curriculum --stages 1 --out docs/tests/data/gate1_mappo.json
-```
+- 300회 모두 성공했다. 시간 초과, 판 밖 이탈은 없다
+- 성공한 진입 속도의 최댓값은 0.259 m/s로 상한(0.3) 이하다
+- **시드 0·1은 벽 없는 판에서 100회 모두 출구를 0.3 m/s보다 빠르게 지나갔다가 다시 들어와 성공한다** (첫 진입 중앙값 0.39, 0.36 m/s). 판정 규칙(나갔다가 다시 들어오면 인정)에 맞는 성공이다. 실제 미로에서는 세 시드 모두 첫 진입이 0.3 m/s 이하였다 ([`E-01`](../experiments/E-01_curriculum_compare.md) 9절). 실물 구멍에서는 빠른 첫 진입 때 공이 어떻게 될지 확인이 필요하다
+- 1단계 통과 스텝은 커리큘럼에서 2단계로 처음 올라간 스텝이다
 
-참고: v1에서는 MAPPO 세 시드 모두 1단계 100회 100%였다 ([`E-01`](../experiments/E-01_curriculum_compare.md) 3절). v2와 함께 비교하지는 않는다.
+**MAPPO는 관문 1 기준을 넘었다.**
 
 ## 5. 판정
 
 - [x] PPO: 100% (시드 3개 × 100회)
-- [ ] MAPPO
+- [x] MAPPO: 100% (시드 3개 × 100회)
 - [ ] `docs/obs_spec.md` 상태를 "초안"에서 "확정"으로 바꾸기 (A·B 확인)
 - [ ] `dev` → `main` PR, 태그 `v0.1.0`
 
@@ -60,6 +66,9 @@ python scripts/evaluate.py --exp mappo-curriculum --stages 1 --out docs/tests/da
 ```bash
 python scripts/train_ppo.py --curriculum --seed 0 --exp-id ppo-curriculum --total-steps 3000000   # 시드 0, 1, 2
 python scripts/evaluate.py --exp ppo-curriculum --stages 1 --out docs/tests/data/gate1_ppo.json
+
+python scripts/train_mappo.py --curriculum --seed 0 --exp-id mappo-curriculum --total-steps 3000000   # 시드 0, 1, 2
+python scripts/evaluate.py --exp mappo-curriculum --stages 1 --out docs/tests/data/gate1_mappo.json
 ```
 
-평가 원본(에피소드별 기록 포함): [`data/gate1_ppo.json`](./data/gate1_ppo.json)
+평가 원본(에피소드별 기록 포함): [`data/gate1_ppo.json`](./data/gate1_ppo.json), [`data/gate1_mappo.json`](./data/gate1_mappo.json)
