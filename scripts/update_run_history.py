@@ -4,6 +4,7 @@
 학습이 끝날 때마다 실행하면 새 실행이 한 행씩 쌓인다. PPO·MAPPO 모두 읽는다.
 - best 체크포인트를 100회 결정적 평가해 final_eval.json에 저장한다 (이미 있으면 다시 하지 않는다)
 - 엑셀의 '메모' 칸에 적은 내용은 다시 만들어도 남는다
+- 이 PC의 runs/에 없는 실행(다른 PC에서 학습한 것)의 행과 평가 곡선은 지우지 않고 그대로 옮긴다
 
 예: python scripts/update_run_history.py
     python scripts/update_run_history.py --no-eval      # 평가 없이 기록만
@@ -201,18 +202,43 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def read_memos(path: Path) -> dict[str, str]:
-    """기존 엑셀의 실행 ID → 메모."""
+def read_previous(path: Path) -> tuple[dict[str, dict], dict[str, list[tuple]]]:
+    """기존 엑셀의 (실행 ID → 열 이름별 값, 실행 ID → 평가 곡선 행들)."""
     if not path.exists():
-        return {}
-    sheet = load_workbook(path)[RUNS_SHEET]
-    header = [c.value for c in sheet[1]]
-    id_col, memo_col = header.index("실행 ID"), header.index(MEMO)
-    return {
-        row[id_col]: row[memo_col]
-        for row in sheet.iter_rows(min_row=2, values_only=True)
-        if row[id_col] and row[memo_col]
-    }
+        return {}, {}
+    book = load_workbook(path)
+    values = book[RUNS_SHEET].iter_rows(values_only=True)
+    header = next(values)
+    records = (dict(zip(header, row)) for row in values)
+    rows = {r["실행 ID"]: r for r in records if r.get("실행 ID")}
+    curves: dict[str, list[tuple]] = {}
+    for row in book[CURVE_SHEET].iter_rows(min_row=2, values_only=True):
+        if row[0]:
+            curves.setdefault(row[0], []).append(tuple(row))
+    return rows, curves
+
+
+def cells_for(row: dict[str, Any]) -> dict[str, Any]:
+    """실행 하나의 열 이름별 값. 수식 열(속도)은 쓸 때 만든다."""
+    return {c.header: c.value(row) for c in COLUMNS if c.header != "속도 [step/s]"}
+
+
+def curve_for(row: dict[str, Any]) -> list[tuple]:
+    run_id = row["run"].run_id
+    times = {int(s): v for s, v in row["scalars"].get(Tags.EVAL_MEAN_TIME_SEC)}
+    return [
+        (run_id, int(step), float(success), times.get(int(step)))
+        for step, success in row["scalars"].get(Tags.EVAL_SUCCESS_RATE)
+    ]
+
+
+def sort_key(cells: dict[str, Any]) -> tuple:
+    return (
+        cells["알고리즘"],
+        cells["ENV_VERSION"],
+        cells["실험 ID"],
+        cells["시드"],
+    )
 
 
 def final_eval_for(run: Run, args: argparse.Namespace) -> FinalEval | None:
@@ -253,7 +279,7 @@ def write_runs(wb: Workbook, rows: list[dict[str, Any]]) -> None:
                 s, m = f"{COL['학습 스텝']}{r}", f"{COL['학습 시간 [분]']}{r}"
                 value = f'=IF(AND(ISNUMBER({s}),ISNUMBER({m}),{m}>0),{s}/({m}*60),"")'
             else:
-                value = column.value(row)
+                value = row.get(column.header)
             cell = sheet.cell(row=r, column=col, value=value)
             cell.font = Font(name=FONT)
             if column.fmt:
@@ -294,10 +320,7 @@ def write_summary(wb: Workbook, rows: list[dict[str, Any]]) -> None:
         return f"'{RUNS_SHEET}'!${c}$2:${c}${last}"
 
     groups = sorted(
-        {
-            (r["run"].algo, r["run"].exp_id, r["run"].stage, r["run"].env_version)
-            for r in rows
-        },
+        {(r["알고리즘"], r["실험 ID"], r["단계"], r["ENV_VERSION"]) for r in rows},
         key=lambda g: (g[3], g[2] or 0, g[0], g[1]),
     )
     keys = ("알고리즘", "실험 ID", "단계", "ENV_VERSION")
@@ -346,7 +369,7 @@ def write_summary(wb: Workbook, rows: list[dict[str, Any]]) -> None:
     ).font = Font(name=FONT, italic=True, color="666666")
 
 
-def write_curves(wb: Workbook, rows: list[dict[str, Any]]) -> None:
+def write_curves(wb: Workbook, curves: list[tuple]) -> None:
     sheet = wb.create_sheet(CURVE_SHEET)
     headers = [
         ("실행 ID", 30, None),
@@ -356,24 +379,14 @@ def write_curves(wb: Workbook, rows: list[dict[str, Any]]) -> None:
     ]
     for col, (header, _, _) in enumerate(headers, start=1):
         sheet.cell(row=1, column=col, value=header)
-    r = 2
-    for row in rows:
-        times = {int(s): v for s, v in row["scalars"].get(Tags.EVAL_MEAN_TIME_SEC)}
-        for step, success in row["scalars"].get(Tags.EVAL_SUCCESS_RATE):
-            values = (
-                row["run"].run_id,
-                int(step),
-                float(success),
-                times.get(int(step)),
-            )
-            for col, value in enumerate(values, start=1):
-                cell = sheet.cell(row=r, column=col, value=value)
-                cell.font = Font(name=FONT)
-                if headers[col - 1][2]:
-                    cell.number_format = headers[col - 1][2]
-            r += 1
+    for r, values in enumerate(curves, start=2):
+        for col, value in enumerate(values, start=1):
+            cell = sheet.cell(row=r, column=col, value=value)
+            cell.font = Font(name=FONT)
+            if headers[col - 1][2]:
+                cell.number_format = headers[col - 1][2]
     style_header(sheet, [w for _, w, _ in headers])
-    sheet.auto_filter.ref = f"A1:D{max(r - 1, 2)}"
+    sheet.auto_filter.ref = f"A1:D{max(len(curves) + 1, 2)}"
 
 
 def write_guide(wb: Workbook, out: Path) -> None:
@@ -391,7 +404,7 @@ def write_guide(wb: Workbook, out: Path) -> None:
             False,
         ),
         (
-            "runs/는 PC마다 따로라서, 다른 사람의 실행은 그 사람이 갱신해 커밋해야 이 파일에 들어온다.",
+            "runs/는 PC마다 따로라서, 다른 사람의 실행은 그 사람이 갱신해 커밋해야 이 파일에 들어온다. 이 PC에 없는 실행의 행은 지우지 않는다.",
             False,
         ),
         ("", False),
@@ -451,31 +464,39 @@ def write_guide(wb: Workbook, out: Path) -> None:
 
 def main() -> None:
     args = parse_args()
-    memos = read_memos(args.out)
-    rows = []
+    previous, previous_curves = read_previous(args.out)
+    rows, curves = {}, {}
     for run in find_runs(args.runs):
         scalars = load_scalars(run.path)
-        rows.append(
-            {
-                "run": run,
-                "run_config": run.config,
-                "scalars": scalars,
-                "summary": summarize(run, scalars),
-                "final": final_eval_for(run, args),
-                "memo": memos.get(run.run_id),
-            }
-        )
+        row = {
+            "run": run,
+            "run_config": run.config,
+            "scalars": scalars,
+            "summary": summarize(run, scalars),
+            "final": final_eval_for(run, args),
+            "memo": previous.get(run.run_id, {}).get(MEMO),
+        }
+        rows[run.run_id] = cells_for(row)
+        curves[run.run_id] = curve_for(row)
+    local = len(rows)
+    for run_id, cells in previous.items():  # 이 PC에 없는 실행은 그대로 옮긴다
+        if run_id not in rows:
+            rows[run_id] = cells
+            curves[run_id] = previous_curves.get(run_id, [])
+    ordered = sorted(rows.values(), key=sort_key)
     wb = Workbook()
     wb.remove(wb.active)
     write_guide(wb, args.out)
-    write_runs(wb, rows)
-    write_summary(wb, rows)
-    write_curves(wb, rows)
+    write_runs(wb, ordered)
+    write_summary(wb, ordered)
+    write_curves(wb, [point for r in ordered for point in curves[r["실행 ID"]]])
     # openpyxl은 수식 결과를 저장하지 않으므로 열 때 다시 계산하게 한다
     wb.calculation.fullCalcOnLoad = True
     args.out.parent.mkdir(parents=True, exist_ok=True)
     wb.save(args.out)
-    print(f"{len(rows)}개 실행 → {args.out}")
+    print(
+        f"{len(ordered)}개 실행 (이 PC {local}, 기존 {len(ordered) - local}) → {args.out}"
+    )
 
 
 if __name__ == "__main__":
