@@ -5,6 +5,9 @@
    레벨별 도달 스텝과 함께 json에 저장한다. runs/가 없으면 저장해 둔 json을 그대로 쓴다
 2. 실행 히스토리 엑셀(두 사람의 기록)과 그 json으로 그래프(PNG)를 그린다
 
+ENV_VERSION이 다른 결과는 섞지 않는다 (CONVENTIONS 7.4절). 기본은 지금 버전이다. v1의 파일 이름은
+E-01_*, 그 뒤 버전은 E-01_v<N>_*다.
+
 예: python scripts/compare_curriculum.py
 """
 
@@ -23,6 +26,7 @@ import numpy as np
 from matplotlib import font_manager
 from openpyxl import load_workbook
 
+from twintilt.envs import ENV_VERSION
 from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_multi import MazeTiltMultiEnv
 from twintilt.rl.history import find_runs, load_scalars
@@ -34,7 +38,7 @@ from twintilt.sim.maze_model import REPO_ROOT
 
 PPO_ID, MAPPO_ID = "ppo-curriculum", "mappo-curriculum"
 HISTORY = REPO_ROOT / "docs" / "experiments" / "run_history.xlsx"
-DATA = REPO_ROOT / "docs" / "experiments" / "data" / "E-01_mappo_gate.json"
+DATA_DIR = REPO_ROOT / "docs" / "experiments" / "data"
 FIGURES = REPO_ROOT / "analysis" / "figures"
 EPISODES, SEED = 100, 20000  # 최종 평가와 같은 조건
 
@@ -72,8 +76,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs", default=REPO_ROOT / "runs", type=Path)
     parser.add_argument("--history", default=HISTORY, type=Path)
-    parser.add_argument("--data", default=DATA, type=Path)
+    parser.add_argument("--data", type=Path, help="평가 수치 json (없으면 버전별 기본)")
     parser.add_argument("--out", default=FIGURES, type=Path)
+    parser.add_argument("--env-version", type=int, default=ENV_VERSION)
     return parser.parse_args()
 
 
@@ -110,9 +115,23 @@ def evaluate_stage(run, stage: int) -> dict[str, float | None]:
     }
 
 
-def collect(runs_root: Path, data_path: Path) -> dict:
+def file_prefix(env_version: int) -> str:
+    return "E-01" if env_version == 1 else f"E-01_v{env_version}"
+
+
+def default_data(env_version: int) -> Path:
+    suffix = "" if env_version == 1 else f"_env-v{env_version}"
+    return DATA_DIR / f"E-01_mappo_gate{suffix}.json"
+
+
+def collect(runs_root: Path, data_path: Path, env_version: int) -> dict:
     """MAPPO 실행의 1·3단계 평가와 레벨별 도달 스텝. runs/가 없으면 저장한 json."""
-    runs = [r for r in find_runs(runs_root) if r.exp_id == MAPPO_ID]
+    # 평가는 지금 환경에서만 할 수 있다. 다른 버전은 저장한 json을 쓴다
+    runs = [
+        r
+        for r in find_runs(runs_root)
+        if r.exp_id == MAPPO_ID and r.env_version == env_version == ENV_VERSION
+    ]
     if not runs:
         return json.loads(data_path.read_text(encoding="utf-8"))
     result = {"episodes": EPISODES, "seed": SEED, "seeds": {}}
@@ -134,7 +153,7 @@ def collect(runs_root: Path, data_path: Path) -> dict:
     return result
 
 
-def read_history(path: Path) -> tuple[dict, dict]:
+def read_history(path: Path, env_version: int) -> tuple[dict, dict]:
     """(algo → 시드별 행, algo → 시드별 평가 곡선 (N, 3) [step, 성공률, 도달 시간])."""
     book = load_workbook(path, read_only=True)
     values = book["실행 기록"].iter_rows(values_only=True)
@@ -145,7 +164,11 @@ def read_history(path: Path) -> tuple[dict, dict]:
         row = dict(zip(header, values_row))
         algo = row.get("알고리즘")
         expected = {"ppo": PPO_ID, "mappo": MAPPO_ID}.get(algo)
-        if expected and row["실험 ID"] == expected:
+        if (
+            expected
+            and row["실험 ID"] == expected
+            and row["ENV_VERSION"] == env_version
+        ):
             rows[algo][int(row["시드"])] = row
             ids[row["실행 ID"]] = (algo, int(row["시드"]))
     points: dict = {key: [] for key in ids.values()}
@@ -192,11 +215,14 @@ def save(fig, path: Path) -> None:
     print(path)
 
 
-def plot_learning(curves: dict, out: Path) -> None:
+def plot_learning(curves: dict, out: Path, prefix: str) -> None:
     """마지막 레벨(안 본 무작위 미로) 평가 성공률. 가는 선은 시드, 굵은 선은 평균."""
     fig, axs = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
+    last = max(s[-1, 0] for d in curves.values() for s in d.values())
     for ax, limit, title in zip(
-        axs, (None, 1_200_000), ("전체 (500만 스텝)", "처음 120만 스텝")
+        axs,
+        (None, 1_200_000),
+        (f"전체 ({last / 1e4:,.0f}만 스텝)", "처음 120만 스텝"),
     ):
         for algo, (name, color) in ALGOS.items():
             seeds = list(curves[algo].values())
@@ -217,7 +243,7 @@ def plot_learning(curves: dict, out: Path) -> None:
     axs[0].set_ylabel("평가 성공률 [%] (안 본 무작위 미로)")
     axs[1].legend(frameon=False, loc="lower right")
     fig.tight_layout()
-    save(fig, out / "E-01_learning_curve.png")
+    save(fig, out / f"{prefix}_learning_curve.png")
 
 
 def dot_panel(ax, values: dict, title: str, fmt: str, top: float | None = None) -> None:
@@ -248,7 +274,7 @@ def dot_panel(ax, values: dict, title: str, fmt: str, top: float | None = None) 
     ax.grid(axis="x", visible=False)
 
 
-def plot_final(rows: dict, reach: dict, out: Path) -> None:
+def plot_final(rows: dict, reach: dict, out: Path, prefix: str) -> None:
     def column(header: str, scale: float = 1.0) -> dict:
         return {
             algo: {
@@ -276,6 +302,14 @@ def plot_final(rows: dict, reach: dict, out: Path) -> None:
         "4단계 도달 [천 스텝]",
         "{:.0f}",
     )
+    if not reach["ppo"]:
+        axs[1, 1].annotate(
+            "PPO 기록 없음",
+            (0, 0.5),
+            xycoords=("data", "axes fraction"),
+            ha="center",
+            color=MUTED,
+        )
     fig.suptitle(
         "시드 0~2, 안 본 무작위 미로 100회 (점: 시드, 선: 평균)",
         x=0.01,
@@ -284,10 +318,10 @@ def plot_final(rows: dict, reach: dict, out: Path) -> None:
         fontsize=11,
     )
     fig.tight_layout()
-    save(fig, out / "E-01_final_compare.png")
+    save(fig, out / f"{prefix}_final_compare.png")
 
 
-def plot_levels(gate: dict, out: Path) -> None:
+def plot_levels(gate: dict, out: Path, prefix: str) -> None:
     """MAPPO가 레벨을 올라간 시점 (시드별 점)."""
     names = ["2단계", "3단계 f=0.3", "3단계 f=0.6", "3단계", "4단계"]
     fig, ax = plt.subplots(figsize=(8, 3.6))
@@ -311,17 +345,19 @@ def plot_levels(gate: dict, out: Path) -> None:
     ax.set_title("MAPPO 커리큘럼 승급 시점", loc="left")
     ax.legend(frameon=False, loc="lower right")
     fig.tight_layout()
-    save(fig, out / "E-01_mappo_levels.png")
+    save(fig, out / f"{prefix}_mappo_levels.png")
 
 
 def main() -> None:
     args = parse_args()
-    gate = collect(args.runs, args.data)
-    rows, curves = read_history(args.history)
+    prefix = file_prefix(args.env_version)
+    data = args.data or default_data(args.env_version)
+    gate = collect(args.runs, data, args.env_version)
+    rows, curves = read_history(args.history, args.env_version)
     args.out.mkdir(parents=True, exist_ok=True)
-    plot_learning(curves, args.out)
-    plot_final(rows, stage4_reach(rows, gate), args.out)
-    plot_levels(gate, args.out)
+    plot_learning(curves, args.out, prefix)
+    plot_final(rows, stage4_reach(rows, gate), args.out, prefix)
+    plot_levels(gate, args.out, prefix)
 
 
 if __name__ == "__main__":
