@@ -1,0 +1,63 @@
+{
+  "episodes": 100,
+  "seed": 20000,
+  "seeds": {
+    "0": {
+      "level_reach_step": {
+        "1": 13648,
+        "2": 85680,
+        "3": 106760,
+        "4": 125184,
+        "5": 158048
+      },
+      "stage1": {
+        "success_rate": 1.0,
+        "mean_time_sec": 1.6119999999999999,
+        "median_success_speed_mps": 0.25459762785412177
+      },
+      "stage3": {
+        "success_rate": 1.0,
+        "mean_time_sec": 6.572,
+        "median_success_speed_mps": 0.27270232038954106
+      }
+    },
+    "1": {
+      "level_reach_step": {
+        "1": 14696,
+        "2": 31768,
+        "3": 42656,
+        "4": 66368,
+        "5": 115648
+      },
+      "stage1": {
+        "success_rate": 1.0,
+        "mean_time_sec": 1.4464999999999995,
+        "median_success_speed_mps": 0.30991171340349555
+      },
+      "stage3": {
+        "success_rate": 1.0,
+        "mean_time_sec": 5.855499999999999,
+        "median_success_speed_mps": 0.47034963742132685
+      }
+    },
+    "2": {
+      "level_reach_step": {
+        "1": 17456,
+        "2": 75608,
+        "3": 111064,
+        "4": 138200,
+        "5": 182736
+      },
+      "stage1": {
+        "success_rate": 1.0,
+        "mean_time_sec": 1.791500000000001,
+        "median_success_speed_mps": 0.2464958244817369
+      },
+      "stage3": {
+        "success_rate": 1.0,
+        "mean_time_sec": 6.667999999999999,
+        "median_success_speed_mps": 0.26664557842891246
+      }
+    }
+  }
+}

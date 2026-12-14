@@ -7,12 +7,13 @@
   지금 레벨의 최근 성공률이 기준을 넘으면 다음 레벨로 올린다. 알고리즘(PPO·MAPPO)을 모른다
 - `MazeSampler`: 레벨에 맞는 미로를 만든다. 4단계는 에피소드마다 새 무작위 미로를 고른다.
   학습용 미로 seed와 평가용 미로 seed를 나눠, 평가는 학습에서 본 적 없는 미로로 한다
+- `LevelPicker`: 환경 하나의 reset마다 레벨(복습 포함)과 미로를 고른다
 - `CurriculumEnv`: Gymnasium 래퍼. reset마다 레벨에 맞는 미로를 골라 환경에 넘기고,
   step info에 그 에피소드의 레벨 번호(`LEVEL_KEY`)를 남긴다. 병렬 환경에서는
   `vec_env.env_method("set_level", i)`로 레벨을 바꾼다
 
-MAPPO(PettingZoo)는 `MazeSampler`와 `CurriculumScheduler`를 그대로 쓰고,
-reset options의 "maze"로 미로를 넘기면 된다.
+MAPPO(PettingZoo)는 `twintilt.rl.mappo.curriculum_env.CurriculumMultiEnv`가 `LevelPicker`로
+고른 미로를 reset options의 "maze"로 넘긴다.
 """
 
 from __future__ import annotations
@@ -276,12 +277,60 @@ class MazeSampler:
         return maze
 
 
+class LevelPicker:
+    """환경 하나의 reset마다 레벨과 미로를 고른다. PPO·MAPPO 환경 래퍼가 함께 쓴다.
+
+    - 학습(eval=False): review_prob 확률로 이전 레벨 중 하나를 고르고, 아니면 지금 레벨
+    - 평가(eval=True): 항상 지금 레벨. 4단계는 reseed부터 센 에피소드 번호로 평가용 미로를
+      차례로 써서, 같은 seed면 같은 미로들로 평가한다
+    """
+
+    def __init__(
+        self, config: CurriculumConfig, level_index: int = 0, eval: bool = False
+    ) -> None:
+        self.config = config
+        self.sampler = MazeSampler(config)
+        self.eval = eval
+        self.level_index = 0
+        self.set_level(level_index)
+        self.rng = np.random.default_rng()
+        self.episode_level = level_index  # 지금 에피소드의 레벨 (복습이면 이전 레벨)
+        self.eval_index = 0
+
+    def set_level(self, level_index: int) -> None:
+        if not 0 <= level_index < len(self.config.levels):
+            raise ValueError(f"레벨 번호가 범위 밖이다: {level_index}")
+        self.level_index = level_index
+
+    def reseed(self, seed: int) -> None:
+        # 출발 위치 노이즈(감싼 환경의 난수)와 다른 수열을 쓴다
+        self.rng = np.random.default_rng([seed, 1])
+        self.eval_index = 0
+
+    def next_maze(self) -> Maze:
+        """다음 에피소드의 레벨을 정하고 그 미로를 돌려준다."""
+        self.episode_level = self._pick_level()
+        level = self.config.levels[self.episode_level]
+        eval_index = None
+        if self.eval:
+            eval_index = self.eval_index
+            self.eval_index += 1
+        return self.sampler.maze(level, self.rng, eval_index)
+
+    def _pick_level(self) -> int:
+        if (
+            not self.eval
+            and self.level_index > 0
+            and self.rng.random() < self.config.review_prob
+        ):
+            return int(self.rng.integers(self.level_index))
+        return self.level_index
+
+
 class CurriculumEnv(gym.Wrapper):
     """reset마다 커리큘럼 레벨의 미로를 골라 감싼 환경(MazeTiltSingleEnv)에 넘긴다.
 
-    - 학습(eval=False): review_prob 확률로 이전 레벨 중 하나를 고르고, 아니면 지금 레벨
-    - 평가(eval=True): 항상 지금 레벨. 4단계는 reset(seed=...)부터 센 에피소드 번호로
-      평가용 미로를 차례로 써서, 같은 seed면 같은 미로들로 평가한다
+    - 레벨과 미로를 고르는 규칙은 `LevelPicker`
     - reset options에 "maze"가 있으면 그 미로를 그대로 쓴다
     """
 
@@ -294,53 +343,32 @@ class CurriculumEnv(gym.Wrapper):
     ) -> None:
         super().__init__(env)
         self.config = config
-        self.sampler = MazeSampler(config)
-        self.eval = eval
-        self.level_index = 0
-        self.set_level(level_index)
-        self._rng = np.random.default_rng()
-        self._episode_level = level_index
-        self._eval_index = 0
+        self.picker = LevelPicker(config, level_index, eval)
+
+    @property
+    def level_index(self) -> int:
+        return self.picker.level_index
 
     def set_level(self, level_index: int) -> None:
         """다음 reset부터 쓸 레벨. 병렬 환경에서는 env_method("set_level", i)로 부른다."""
-        if not 0 <= level_index < len(self.config.levels):
-            raise ValueError(f"레벨 번호가 범위 밖이다: {level_index}")
-        self.level_index = level_index
+        self.picker.set_level(level_index)
 
     def reset(
         self, *, seed: int | None = None, options: dict[str, Any] | None = None
     ) -> tuple[np.ndarray, dict[str, Any]]:
         if seed is not None:
-            # 출발 위치 노이즈(감싼 환경의 np_random)와 다른 수열을 쓴다
-            self._rng = np.random.default_rng([seed, 1])
-            self._eval_index = 0
+            self.picker.reseed(seed)
         options = dict(options or {})
         if "maze" not in options:
-            self._episode_level = self._pick_level()
-            level = self.config.levels[self._episode_level]
-            eval_index = None
-            if self.eval:
-                eval_index = self._eval_index
-                self._eval_index += 1
-            options["maze"] = self.sampler.maze(level, self._rng, eval_index)
+            options["maze"] = self.picker.next_maze()
         obs, info = self.env.reset(seed=seed, options=options)
-        info[LEVEL_KEY] = self._episode_level
+        info[LEVEL_KEY] = self.picker.episode_level
         return obs, info
 
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
-        info[LEVEL_KEY] = self._episode_level
+        info[LEVEL_KEY] = self.picker.episode_level
         return obs, reward, terminated, truncated, info
-
-    def _pick_level(self) -> int:
-        if (
-            not self.eval
-            and self.level_index > 0
-            and self._rng.random() < self.config.review_prob
-        ):
-            return int(self._rng.integers(self.level_index))
-        return self.level_index
 
 
 def episode_result(info: Mapping[str, Any]) -> tuple[int, bool]:

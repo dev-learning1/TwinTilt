@@ -12,7 +12,8 @@ import torch
 from torch import nn
 
 from twintilt.envs import ENV_VERSION
-from twintilt.envs.env_multi import MazeTiltMultiEnv
+from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
+from twintilt.rl.curriculum import CurriculumScheduler, episode_result
 from twintilt.rl.logger import MappoLoggerAdapter, RunLogger, Tags
 from twintilt.rl.mappo.buffer import RolloutBuffer
 from twintilt.rl.mappo.config import MappoConfig
@@ -49,8 +50,17 @@ class MappoTrainer:
         logger: RunLogger,
         seed: int,
         device: str = "cpu",
+        eval_env_fn: Callable[[], MazeTiltMultiEnv] | None = None,
+        curriculum: CurriculumScheduler | None = None,
     ) -> None:
+        """
+        Args:
+            env_fn: 학습 환경을 만드는 함수. 커리큘럼을 쓰면 CurriculumMultiEnv를 돌려준다.
+            eval_env_fn: 평가 환경. None이면 env_fn.
+            curriculum: 커리큘럼 스케줄러. None이면 env_fn의 미로 하나로 학습한다.
+        """
         self.config = config
+        self.curriculum = curriculum
         self.logger = logger
         self.seed = seed
         self.device = device
@@ -76,7 +86,7 @@ class MappoTrainer:
             config.n_steps, config.n_envs, self.critic_input.dim, device
         )
         self.vec_env = SerialVecEnv(env_fn, config.n_envs, base_seed=seed * 1000)
-        self.eval_env = env_fn()
+        self.eval_env = (eval_env_fn or env_fn)()
         self._adapter = MappoLoggerAdapter(logger)
         self.global_step = 0
         self.best: EvalResult | None = None
@@ -103,6 +113,8 @@ class MappoTrainer:
         while self.global_step < self.config.total_steps:
             previous = self.global_step
             self.collect()
+            if self.curriculum is not None:
+                self.log_curriculum(self.global_step)
             for tag, value in self.update().items():
                 self.logger.log_scalar(tag, value, self.global_step)
             finished = self.global_step >= self.config.total_steps
@@ -147,6 +159,8 @@ class MappoTrainer:
                     done_values.append((t, done, self._value(self._tensor(final))))
             for env_index, (infos, terms, truncs) in enumerate(step.results):
                 self._adapter.on_step(infos, terms, truncs, self.global_step, env_index)
+                if done[env_index]:
+                    self._on_episode_end(infos[AGENTS[0]])
             self._obs, self._state = step.obs, step.state
 
         with torch.no_grad():
@@ -156,6 +170,31 @@ class MappoTrainer:
         for t, done, values in done_values:
             buffer.next_values[t, torch.as_tensor(done, device=self.device)] = values
         buffer.finish(self.config.gamma, self.config.gae_lambda)
+
+    def _on_episode_end(self, info: dict[str, Any]) -> None:
+        """끝난 에피소드를 커리큘럼에 넘긴다. 레벨이 오르면 학습 환경의 레벨을 바꾼다."""
+        if self.curriculum is None:
+            return
+        if self.curriculum.on_episode_end(*episode_result(info)):
+            self.vec_env.set_level(self.curriculum.level_index)
+            self.log_curriculum(self.global_step)
+            print(
+                f"커리큘럼: step {self.global_step} → "
+                f"레벨 {self.curriculum.level_index} ({self.curriculum.level.label})",
+                flush=True,
+            )
+
+    def log_curriculum(self, step: int) -> None:
+        cur = self.curriculum
+        self.logger.log_scalar(Tags.CURRICULUM_LEVEL, cur.level_index, step)
+        self.logger.log_scalar(Tags.CURRICULUM_STAGE, cur.level.stage, step)
+        self.logger.log_scalar(
+            Tags.CURRICULUM_START_FRACTION, cur.level.start_fraction, step
+        )
+        if cur.episodes_at_level:
+            self.logger.log_scalar(
+                Tags.CURRICULUM_LEVEL_SUCCESS_RATE, cur.success_rate, step
+            )
 
     def update(self) -> dict[str, float]:
         """모은 표본으로 epochs × num_minibatches번 갱신한다. 반환: 손실 태그 → 평균값."""
@@ -243,6 +282,9 @@ class MappoTrainer:
                 "minibatch": self._rng.bit_generator.state,
                 "envs": self.vec_env.rng_states(),
             },
+            "curriculum": None
+            if self.curriculum is None
+            else self.curriculum.state_dict(),
         }
         # 쓰다가 끊겨도 이전 파일이 남게 임시 파일에 쓰고 바꾼다
         temp = path.with_suffix(".tmp")
@@ -253,7 +295,7 @@ class MappoTrainer:
         """이어서 학습하려고 불러온다. 진행 중이던 에피소드는 버리고 새로 시작한다.
 
         Raises:
-            ValueError: ENV_VERSION이나 학습 설정이 체크포인트와 다를 때.
+            ValueError: ENV_VERSION, 학습 설정, 커리큘럼 사용 여부가 체크포인트와 다를 때.
         """
         data = load_checkpoint(path, self.device)
         saved, current = data["config"], self.config.to_dict()
@@ -262,6 +304,8 @@ class MappoTrainer:
         )
         if different:
             raise ValueError(f"체크포인트와 설정이 다릅니다: {different}")
+        if (data.get("curriculum") is None) != (self.curriculum is None):
+            raise ValueError("체크포인트와 커리큘럼 사용 여부가 다릅니다")
         self.policy.load_state_dict(data["policy"])
         self.critic.load_state_dict(data["critic"])
         self.optimizer.load_state_dict(data["optimizer"])
@@ -272,6 +316,9 @@ class MappoTrainer:
         self._noise.set_state(data["rng"]["noise"].cpu())
         self._rng.bit_generator.state = data["rng"]["minibatch"]
         self.vec_env.set_rng_states(data["rng"]["envs"])
+        if self.curriculum is not None:
+            self.curriculum.load_state_dict(data["curriculum"])
+            self.vec_env.set_level(self.curriculum.level_index)
         self._obs, self._state = self.vec_env.reset(reseed=False)
 
     def close(self) -> None:

@@ -8,12 +8,19 @@ import torch
 
 from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
 from twintilt.envs.obs import load_env_config
+from twintilt.rl.curriculum import (
+    LEVEL_KEY,
+    CurriculumConfig,
+    CurriculumScheduler,
+    Level,
+)
 from twintilt.rl.logger import InMemoryWriter, RunLogger, Tags
 from twintilt.rl.mappo.buffer import compute_gae
 from twintilt.rl.mappo.config import MappoConfig, load_mappo_config
 from twintilt.rl.mappo.critic_input import make_critic_input
+from twintilt.rl.mappo.curriculum_env import CurriculumMultiEnv
 from twintilt.rl.mappo.policy import JointActor, MultiAgentPolicy
-from twintilt.rl.mappo.trainer import LAST_CHECKPOINT, MappoTrainer
+from twintilt.rl.mappo.trainer import LAST_CHECKPOINT, MappoTrainer, load_checkpoint
 from twintilt.rl.mappo.vec_env import SerialVecEnv
 from twintilt.sim.maze_model import REPO_ROOT
 
@@ -212,3 +219,103 @@ def test_smoke_training_logs_tags(tmp_path, options):
         values = writer.values(tag)
         assert values and np.isfinite(values).all(), tag
     trainer.close()
+
+
+# ── 커리큘럼 ──────────────────────────────────────────────────
+
+CURRICULUM = CurriculumConfig(
+    levels=(Level(1), Level(2), Level(3, 0.5)),
+    promote_success_rate=0.8,
+    window_episodes=5,
+    min_episodes=5,
+    review_prob=0.0,
+)
+
+
+def make_curriculum_trainer(
+    tmp_path, name, curriculum=CURRICULUM, config=SMALL, writer=None, resume=False
+):
+    writer = writer or InMemoryWriter()
+    logger = RunLogger(
+        "mappo", name, 0, {}, root=tmp_path, writer=writer, resume=resume
+    )
+    last = len(curriculum.levels) - 1
+    return MappoTrainer(
+        config,
+        lambda: CurriculumMultiEnv(short_env(), curriculum),
+        logger,
+        0,
+        eval_env_fn=lambda: CurriculumMultiEnv(
+            short_env(), curriculum, last, eval=True
+        ),
+        curriculum=CurriculumScheduler(curriculum),
+    )
+
+
+def test_curriculum_trainer_promotes_and_sets_env_level(tmp_path, capsys):
+    writer = InMemoryWriter()
+    trainer = make_curriculum_trainer(tmp_path, "c", writer=writer)
+    info = {LEVEL_KEY: 0, "is_success": True}
+    for _ in range(5):
+        trainer._on_episode_end(info)
+    assert trainer.curriculum.level_index == 1
+    assert [env.level_index for env in trainer.vec_env.envs] == [1, 1]
+    assert trainer.eval_env.level_index == 2  # 평가는 마지막 레벨 고정
+    assert writer.values(Tags.CURRICULUM_LEVEL) == [1]
+    _, infos = trainer.vec_env.envs[0].reset()
+    assert infos["arm_l"][LEVEL_KEY] == 1
+    trainer.close()
+
+
+def test_curriculum_collect_counts_finished_episodes(tmp_path):
+    """학습 루프에서 끝난 에피소드가 환경마다 한 번씩 스케줄러에 들어간다."""
+    config = dataclasses.replace(SMALL, total_steps=256, n_steps=128)
+    trainer = make_curriculum_trainer(tmp_path, "c", config=config)
+    trainer.collect()  # 50스텝에서 잘리므로 환경마다 2번 끝난다
+    assert trainer.curriculum.episodes_at_level == 4
+    trainer.close()
+
+
+def test_curriculum_checkpoint_round_trip_and_resume(tmp_path):
+    writer = InMemoryWriter()
+    first = make_curriculum_trainer(tmp_path, "run", writer=writer)
+    first.curriculum.load_state_dict(
+        {"level_index": 1, "recent": [True], "episodes_at_level": 1}
+    )
+    first.vec_env.set_level(1)
+    first.train()
+    first.close()
+    first.logger.close()
+    assert writer.values(Tags.CURRICULUM_LEVEL)
+    path = first.checkpoint_dir / LAST_CHECKPOINT
+    saved = load_checkpoint(path)
+
+    config = dataclasses.replace(SMALL, total_steps=384)
+    again = make_curriculum_trainer(tmp_path, "run", config=config, resume=True)
+    again.load(path)
+    assert again.curriculum.state_dict() == saved["curriculum"]
+    level = saved["curriculum"]["level_index"]
+    assert [env.level_index for env in again.vec_env.envs] == [level, level]
+    # 저장한 난수에서 이어 뽑는다 (load의 reset이 복습 여부를 한 번 뽑는다)
+    for env, state in zip(again.vec_env.envs, saved["rng"]["envs"]):
+        expected = np.random.default_rng()
+        expected.bit_generator.state = state["picker"]
+        expected.random()
+        assert env.picker.rng.bit_generator.state == expected.bit_generator.state
+    again.close()
+
+    with pytest.raises(ValueError, match="커리큘럼"):
+        make_trainer(tmp_path, "plain").load(path)
+
+
+def test_one_level_curriculum_matches_no_curriculum(tmp_path):
+    """벽 없는 판 한 레벨짜리 커리큘럼은 커리큘럼 없이 학습한 것과 결과가 같다."""
+    one = dataclasses.replace(CURRICULUM, levels=(Level(1),))
+    trainers = [
+        make_trainer(tmp_path, "plain"),
+        make_curriculum_trainer(tmp_path, "one", curriculum=one),
+    ]
+    results = [t.train() for t in trainers]
+    np.testing.assert_equal(vars(results[0]), vars(results[1]))
+    for x, y in zip(*(t.policy.state_dict().values() for t in trainers)):
+        torch.testing.assert_close(x, y, rtol=0, atol=0)

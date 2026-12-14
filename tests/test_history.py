@@ -1,13 +1,18 @@
 """학습 실행 기록 읽기(twintilt.rl.history) 시험."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
+from twintilt.envs import ENV_VERSION
 from twintilt.rl.history import (
     find_runs,
     first_step_reaching,
+    load_final_eval,
     load_run,
     load_scalars,
+    run_final_eval,
     summarize,
 )
 from twintilt.rl.logger import RunLogger, Tags
@@ -84,3 +89,46 @@ def test_first_step_reaching():
     assert first_step_reaching(series, 0.5) == 20
     assert first_step_reaching(series, 0.9) is None
     assert first_step_reaching(np.zeros((0, 2)), 0.5) is None
+
+
+def test_final_eval_of_mappo_curriculum_run(tmp_path):
+    torch = pytest.importorskip("torch")
+    from twintilt.envs.core import ENV_YAML, REWARD_YAML
+    from twintilt.envs.obs import load_env_config
+    from twintilt.envs.reward import load_reward_config
+    from twintilt.rl.curriculum import CurriculumConfig
+    from twintilt.rl.mappo.config import MappoConfig
+    from twintilt.rl.mappo.policy import MultiAgentPolicy
+
+    env_config = load_env_config(ENV_YAML)
+    env_config["episode"] = {**env_config["episode"], "max_steps": 5}
+    mappo = MappoConfig(hidden_sizes=(16, 16))
+    curriculum = CurriculumConfig()
+    config = {
+        "algo": "mappo",
+        "exp_id": "c",
+        "seed": 0,
+        "stage": 4,
+        "env_version": ENV_VERSION,
+        "mappo": mappo.to_dict(),
+        "env": env_config,
+        "reward": dataclasses.asdict(load_reward_config(REWARD_YAML)),
+        "curriculum": curriculum.to_dict(),
+    }
+    with RunLogger("mappo", "c", 0, config, root=tmp_path) as logger:
+        run_dir = logger.run_dir.path
+    policy = MultiAgentPolicy(mappo.share_actor, mappo.hidden_sizes, mappo.log_std_init)
+    (run_dir / "checkpoints").mkdir()
+    torch.save(
+        {
+            "env_version": ENV_VERSION,
+            "config": mappo.to_dict(),
+            "policy": policy.state_dict(),
+        },
+        run_dir / "checkpoints" / "best.pt",
+    )
+
+    run = load_run(run_dir)
+    final = run_final_eval(run, episodes=2, seed=0)
+    assert final.episodes == 2 and final.checkpoint == "best.pt"
+    assert load_final_eval(run) == final
