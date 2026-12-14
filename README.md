@@ -135,7 +135,7 @@ python scripts/train_mappo.py --curriculum --seed 0 --exp-id mappo-curriculum   
 tensorboard --logdir runs
 
 # 평가 (100회 자동 측정) · 정책 내보내기
-python scripts/evaluate.py --algo ppo --checkpoint <경로>
+python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum   # 1~4단계 × 100회, 시드 묶은 표 (--out 결과.json)
 python scripts/export_onnx.py --checkpoint <경로> --out <경로>.onnx
 
 # FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
