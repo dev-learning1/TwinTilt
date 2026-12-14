@@ -1,0 +1,91 @@
+<!--
+  TwinTilt 미로판 모델 (계획서 기능 1)
+
+  - 판 좌표계, 기울기 부호, 단위는 docs/obs_spec.md 1절을 따른다.
+  - 판은 받침 없이 두 팔이 왼쪽·오른쪽 손잡이를 물고 든다 (obs_spec 1절). 시뮬레이션에서는 팔 대신
+    판 중심에 둔 가상 짐벌 관절 2개(pitch, roll)가 판 자세를 만든다. 받침·짐벌 부품은 실물에 없으므로 그리지 않는다.
+  - 이 파일에는 판 바닥, 손잡이, 가상 짐벌 관절, 공만 있다. 외벽과 내부 벽은 configs/mazes/<이름>.yaml을
+    twintilt/sim/maze_model.py가 읽어 body "board"에 붙인다 (obs_spec 2절).
+    바닥 크기와 손잡이 위치도 maze_model.py가 yaml의 판 크기에 맞춰 고친다. 아래 값은 실제 미로(real.yaml) 기준이다.
+  - 각도 단위는 rad (compiler angle="radian").
+
+  [실측 필요] 표시가 있는 값은 실물 제작이 끝나면 실측값으로 바꾼다.
+-->
+<mujoco model="maze_board">
+  <compiler angle="radian" autolimits="true"/>
+
+  <!-- 제어 20Hz, 물리 스텝 0.001s (한 제어 스텝에 50번) - obs_spec 5절.
+       0.002 s에서는 단단한 벽(아래 maze_wall)에 공이 파고든다 (ENV_VERSION 2, docs/bounce_check.md) -->
+  <option timestep="0.001" integrator="implicitfast"/>
+
+  <visual>
+    <global offwidth="1280" offheight="960"/>
+  </visual>
+
+  <default>
+    <!-- 판 바닥·벽: 아크릴 (밀도 1190 kg/m^3) -->
+    <default class="board">
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" rgba="0.95 0.93 0.88 1"/>
+    </default>
+    <!-- 벽 (maze_model.py가 이 class로 외벽·내부 벽을 만든다)
+         solref -300000 -250 (강성, 감쇠를 직접 지정): 반발 0.46~0.61, 파고듦 최대 2.7 mm < 벽 두께 3 mm
+         (처음 속도 0.08~2.5 m/s, 물리 스텝 0.001 s, B 측정 12.13, scripts/check_bounce.py measure).
+         예전 값 0.005 1은 반발 0.10~0.22로 거의 튀지 않아 공을 벽에 박아 멈추는 전략이 통했다 (ENV_VERSION 2).
+         priority 1: 공의 solref와 섞지 않고 벽 값을 쓴다 -->
+    <default class="maze_wall">
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="-300000 -250" priority="1" rgba="0.25 0.25 0.25 1"/>
+    </default>
+    <!-- 보이기만 하고 충돌하지 않는 부품 -->
+    <default class="visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 1.2" dir="0 0 -1" directional="true"/>
+    <geom name="ground" type="plane" size="0.5 0.5 0.01" rgba="0.8 0.8 0.8 1"/>
+
+    <!-- 천장 카메라 (실물 천장 뎁스카메라 위치에 맞춰 조정) [실측 필요] -->
+    <camera name="top" pos="0 0 0.9" xyaxes="1 0 0 0 1 0" fovy="35"/>
+
+    <!-- 가상 짐벌 회전 중심 = 판 바닥 윗면 중심. 실물은 두 팔이 판을 드는 높이에 있다. 높이 0.10 m [실측 필요] -->
+    <body name="gimbal" pos="0 0 0.10">
+      <!-- pitch(θx): 두 손잡이 높이 차(arm_l·arm_r). +Y축 회전, 양수이면 +X 모서리가 내려가고 공이 +X로 구른다 -->
+      <joint name="gimbal_pitch" type="hinge" axis="0 1 0" range="-0.261799 0.261799" damping="0.01"/>
+      <inertial pos="0 0 0" mass="0.05" diaginertia="2e-5 2e-5 2e-5"/>
+
+      <!-- 판. body 원점 = 짐벌 회전 중심 = 판 바닥 윗면 중심 [실측 필요: 실물은 회전 중심이 바닥 아래에 있을 수 있음] -->
+      <body name="board">
+        <!-- roll(θy): 두 손목을 같은 방향으로 돌려 만든다. -X축 회전, 양수이면 +Y 모서리가 내려가고 공이 +Y로 구른다 -->
+        <joint name="gimbal_roll" type="hinge" axis="-1 0 0" range="-0.261799 0.261799" damping="0.01"/>
+
+        <!-- 판 좌표계 원점 (obs_spec 1절). 공 위치는 이 site 기준으로 계산한다 -->
+        <site name="board_origin" pos="0 0 0" size="0.003" rgba="1 0 0 1"/>
+
+        <!-- 바닥: 외벽 바깥 306 × 299 mm를 덮는다. 두께 5 mm [실측 필요]. 윗면이 z = 0 -->
+        <geom name="board_floor" class="board" size="0.153 0.1495 0.0025" pos="0 0 -0.0025"/>
+
+        <!-- 손잡이 (충돌 없음): 왼쪽·오른쪽 외벽 바깥에 하나씩, 37 × 37 mm, 높이 10 mm.
+             왼쪽(-X)은 arm_l, 오른쪽(+X)은 arm_r이 문다. 붙는 높이는 바닥 윗면 기준으로 둠 [실측 필요] -->
+        <geom name="handle_l" class="visual" type="box" size="0.0185 0.0185 0.005" pos="-0.1715 0 0.005" rgba="0.9 0.5 0.1 1"/>
+        <geom name="handle_r" class="visual" type="box" size="0.0185 0.0185 0.005" pos="0.1715 0 0.005" rgba="0.1 0.6 0.5 1"/>
+      </body>
+    </body>
+
+    <!-- 공: 탁구공 지름 40 mm, 2.7 g, 속이 빈 껍질 (shellinertia) -->
+    <body name="ball" pos="0 0 0.14">
+      <freejoint name="ball_free"/>
+      <geom name="ball" type="sphere" size="0.020" mass="0.0027" shellinertia="true"
+            friction="0.4 0.005 0.0001" condim="6" solref="0.005 1" rgba="1 0.55 0.1 1"/>
+    </body>
+  </worldbody>
+
+  <!-- 짐벌 목표 기울기 (θ_target, rad). 응답 지연·최대 속도는 도메인 랜덤화 대상 (obs_spec 8절)
+       kp=200, kv=3: 벽 때문에 판 무게중심이 회전축보다 위에 있어 kp가 낮으면 판이 처진다.
+       (kp=5에서 수평 오차 0.26°) 이 값에서 수평 오차 0.004° 이하, 5° 스텝 90% 도달 28~30 ms, 오버슈트 0.01° 미만
+       (real.yaml 실측 미로, 판+벽 0.94 kg 기준, 12.10) -->
+  <actuator>
+    <position name="pitch" joint="gimbal_pitch" kp="200" kv="3" ctrlrange="-0.261799 0.261799"/>
+    <position name="roll" joint="gimbal_roll" kp="200" kv="3" ctrlrange="-0.261799 0.261799"/>
+  </actuator>
+</mujoco>

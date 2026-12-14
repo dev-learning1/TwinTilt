@@ -1,0 +1,5 @@
+# 학습 기록 설정 (twintilt/rl/logger.py). RunLogger 생성자의 기본값과 같게 둔다 (CONVENTIONS.md 9.3절).
+# 학습 조건이 아니므로 바꿔도 ENV_VERSION을 올리지 않는다.
+
+success_window: 100       # train/success_rate에 쓰는 최근 에피소드 수
+flush_every_episodes: 10  # 이만큼의 에피소드마다 TensorBoard 파일에 내려쓴다

@@ -1,0 +1,17 @@
+import type { Point } from '../../domain/types';
+import { CameraFrame } from './CameraFrame';
+import { MujocoStream } from './MujocoStream';
+
+export function MujocoCameraPanel({ ball, online, instance }: { ball: Point; online: boolean; instance: number }) {
+  return (
+    <CameraFrame
+      label="위에서 본 화면"
+      title="위에서 본 판"
+      aside="MuJoCo 화면 · 실물 카메라 아님"
+      ball={ball}
+      offline={online ? null : 'MuJoCo 연결 없음'}
+    >
+      <MujocoStream name="top" alt="MuJoCo에서 위에서 내려다본 미로판" online={online} instance={instance} />
+    </CameraFrame>
+  );
+}

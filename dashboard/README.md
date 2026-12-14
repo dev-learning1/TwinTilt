@@ -1,0 +1,62 @@
+# TwinTilt 대시보드
+
+FR5 양팔 미로판의 상태를 보여 주는 **읽기 전용** 화면이다. React 18 + TypeScript + Vite.
+
+> **라이브 화면은 MuJoCo 시뮬레이션**이다. ROS 2에 연결하지 않으며, 로봇에 명령을 보내지 않는다.
+> **학습 기록 화면은 실제 TensorBoard 기록**(`runs/`)이다.
+
+## 라이브 화면 (MuJoCo 연동)
+
+`npm run dev` 상태에서 라이브 화면을 열면 `scripts/mujoco_bridge.py`가 자동으로 뜬다
+(`server/mujocoApi.js`). `runs/mappo`에서 커리큘럼 단계가 가장 높은 새 `best.pt`가 학습 환경에서
+미로를 풀고, FR5 두 팔 모델이 그 판 자세를 IK로 따라간다. 팔의 움직임은 표시용이며 물리 계산이 아니다.
+EGL 오프스크린 렌더링이 필요하다. 보는 화면이 없으면 시뮬레이션을 멈춘다.
+
+`?source=mock`은 MuJoCo 없이 모의 데이터로 그리는 이전 화면이다
+(`?mode=shadow`, `?conn=disconnected`는 모의 화면에서만 동작한다).
+
+## 학습 기록 보관
+
+학습 기록 화면이 열려 있으면 15초마다 `scripts/sync_dashboard_history.py`가 `runs/`의 새 기록을
+`~/TwinTilt-history/`(환경 변수 `TWINTILT_HISTORY`)에 복사한다. 여기서는 아무것도 지우지 않으므로
+`runs/`를 지워도 그래프가 남는다. 체크포인트는 복사하지 않는다.
+
+**화면을 열지 않은 동안 만들고 지운 실행은 보관되지 않는다.** `runs/`를 지우기 전에 한 번 실행한다.
+
+```bash
+python scripts/sync_dashboard_history.py
+```
+
+`/api/history`는 `npm run dev`와 `npm run preview`에서만 동작한다 (`server/historyApi.js`).
+
+## 실행
+
+```bash
+cd dashboard
+npm install
+npm run dev       # http://127.0.0.1:8080/ (라이브), /history.html (학습 기록)
+npm test          # 계산·페이지 시험
+npm run build     # 타입 검사 후 dist/ 생성
+```
+
+라이브 화면의 상태는 주소 query로 바꾼다.
+
+| 이름 | 값 (첫 값이 기본) |
+|---|---|
+| `mode` | `mirror`, `shadow` |
+| `conn` | `connected`, `reconnecting`, `disconnected` (끊기면 마지막 프레임에서 멈춘다) |
+| `camera` | `oblique`, `top`, `free` |
+| `arms`, `animate` | `0`이면 끔 |
+
+## 구조
+
+| 폴더 | 내용 |
+|---|---|
+| `src/domain/` | 데이터와 계산 클래스 (React를 쓰지 않는다) |
+| `src/hooks/` | 타이머, 시점 조작 |
+| `src/components/` | 공통 부품. `live/`, `history/`, `twin/`(3D) |
+| `src/pages/` | 부품을 배치하고 데이터를 나눠 주는 페이지 |
+| `styles/` | 공통(`base.css`)과 페이지별 CSS |
+
+실제 데이터를 붙일 때는 `TwinSource`(`src/domain/types.ts`)를 구현한 클래스를 만들어
+`src/main-live.tsx`에서 바꿔 끼운다.

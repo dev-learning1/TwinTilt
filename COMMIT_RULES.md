@@ -17,7 +17,7 @@
 
 **절대 규칙: `main`과 `dev`에 직접 커밋·푸시하지 않는다.** 항상 위 접두어 중 하나로 브랜치를 만들고, PR로 `dev`에 머지한 뒤 `dev` → `main` PR로만 `main`에 반영한다.
 
-브랜치명 형식: 소문자 + 숫자 + 하이픈. `<이름>`은 GitHub 아이디. 브랜치명 자체에는 한글을 쓰지 않는다.
+브랜치명 형식: 소문자 + 숫자 + 하이픈. `<이름>`은 GitHub 아이디. 브랜치명 자체에는 한글을 쓰지 않는다. 두 사람이 함께 작업하는 브랜치는 `<이름>-`을 빼고 `<접두어>/<기능>`으로 쓴다 (`feature/core`, [`CONVENTIONS.md`](./CONVENTIONS.md) 4.1절).
 
 ## 2. 커밋 메시지 [확정]
 
@@ -52,7 +52,7 @@
 | `ppo` | 단일 정책 학습 (`scripts/train_ppo.py`, `configs/ppo*.yaml`) | 8 |
 | `mappo` | MAPPO 구현·학습 (`twintilt/rl/mappo/`, `scripts/train_mappo.py`, `configs/mappo*.yaml`) | 9 |
 | `vision` | `core/src/vision/` (카메라 보정, 공 추적), `core/apps/calib` | 13, 14 |
-| `control` | `core/src/control/` (IK 제어기, FR5 통신, 안전 기능) | 15~17 |
+| `control` | `core/src/control/` (IK 제어기, 안전 기능), `ros/` (FR5 ROS 2 드라이버 patch·launch) | 15~17 |
 | `real` | 실제 로봇 통합 (`core/apps/run_real.cpp`, `scripts/export_onnx.py`, `configs/real.yaml`) | 18 |
 | `eval` | 평가·분석 (`scripts/evaluate.py`, `analysis/`) | 19, 20 |
 | `hw` | `hardware/` (3D 프린팅 부품, 미로판·마커 도면) | - |
@@ -85,7 +85,7 @@
 
 ## 4. 관문과 태그 [제안]
 
-프로젝트 기간은 **2026.12.9 ~ 2026.12.31 (23일)** 이다. 계획서의 12주 일정과 관문 3개를 이 기간에 비율대로 옮긴 초안이며(계획서 1주 ≈ 2일), 팀 합의 후 `[확정]`으로 바꾼다.
+프로젝트 기간은 **2026.12.9 ~ 2026.12.31 (23일)** 이다. 일정과 관문 3개는 초안이며, 팀 합의 후 `[확정]`으로 바꾼다.
 
 | 날짜 | 관문 | 동결 대상 | 확인 기준 | 태그 |
 |---|---|---|---|---|

@@ -1,0 +1,74 @@
+<!--
+  TwinTilt FR5 두 팔 모델 (계획서 기능 2)
+
+  - 팔 한 대(assets/mjcf/fr5_pgea.xml)를 arm_l_, arm_r_ 접두어로 두 번 붙인다.
+  - 판은 가상 짐벌 없이 자유 물체이고, 두 그리퍼가 손잡이를 단단히 문 것을 weld 2개로 표현한다 (손잡이 고정).
+    벽은 configs/mazes/<이름>.yaml을 twintilt/sim/fr5_model.py가 읽어 body "board"에 붙인다.
+    바닥 크기와 손잡이 위치도 yaml의 판 크기에 맞춰 고친다. 아래 값은 실제 미로(real.yaml) 기준이다.
+  - 학습 환경은 이 모델이 아니라 maze_board.xml(가상 짐벌)을 쓴다. 이 모델은 IK 제어기·안전 기능 확인용이다.
+  - 좌표: 원점은 두 베이스의 가운데, 높이는 베이스 밑면. arm_l은 -X에서 +X를, arm_r은 +X에서 -X를 본다.
+
+  [실측 필요] 배치는 계산으로 고른 제안값이다. 실물 설치 후 실측값으로 바꾸고 keyframe을 다시 계산한다.
+    - 베이스 간격 1.00 m, 판 바닥 윗면 높이 0.25 m (±15° 전 범위에서 관절 한계까지 25° 여유)
+-->
+<mujoco model="fr5_dual">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+
+  <visual>
+    <global offwidth="1280" offheight="960"/>
+  </visual>
+
+  <default>
+    <default class="board">
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" rgba="0.95 0.93 0.88 1"/>
+    </default>
+    <default class="maze_wall">
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="0.005 1" rgba="0.25 0.25 0.25 1"/>
+    </default>
+    <default class="visual">
+      <geom contype="0" conaffinity="0" group="1"/>
+    </default>
+  </default>
+
+  <asset>
+    <model name="fr5" file="fr5_pgea.xml"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 2" dir="0 0 -1" directional="true"/>
+    <geom name="ground" type="plane" size="1.5 1.5 0.01" rgba="0.8 0.8 0.8 1"/>
+    <camera name="front" pos="0 -1.9 0.85" xyaxes="1 0 0 0 0.3 1" fovy="45"/>
+
+    <frame name="arm_l_mount" pos="-0.5 0 0">
+      <attach model="fr5" body="base_link" prefix="arm_l_"/>
+    </frame>
+    <frame name="arm_r_mount" pos="0.5 0 0" euler="0 0 3.141592653589793">
+      <attach model="fr5" body="base_link" prefix="arm_r_"/>
+    </frame>
+
+    <!-- 판. body 원점 = 판 바닥 윗면 중심, 좌표계는 obs_spec 1절 -->
+    <body name="board" pos="0 0 0.25">
+      <freejoint name="board_free"/>
+      <site name="board_origin" pos="0 0 0" size="0.003" rgba="1 0 0 1"/>
+      <geom name="board_floor" class="board" size="0.153 0.1495 0.0025" pos="0 0 -0.0025"/>
+      <geom name="handle_l" class="visual" type="box" size="0.0185 0.0185 0.005" pos="-0.1715 0 0.005" rgba="0.9 0.5 0.1 1"/>
+      <geom name="handle_r" class="visual" type="box" size="0.0185 0.0185 0.005" pos="0.1715 0 0.005" rgba="0.1 0.6 0.5 1"/>
+      <!-- 잡는 자세: 그리퍼는 위에서 내려오고, 손가락은 ±Y로 닫힌다 (손잡이 안쪽 면은 외벽에 붙어 있다) -->
+      <site name="grip_l" pos="-0.1715 0 0.005" xyaxes="0 -1 0 -1 0 0" size="0.003"/>
+      <site name="grip_r" pos="0.1715 0 0.005" xyaxes="0 1 0 1 0 0" size="0.003"/>
+    </body>
+  </worldbody>
+
+  <equality>
+    <weld name="hold_l" site1="arm_l_grasp" site2="grip_l" solref="0.005 1"/>
+    <weld name="hold_r" site1="arm_r_grasp" site2="grip_r" solref="0.005 1"/>
+  </equality>
+
+  <!-- 판이 수평이고 두 손이 손잡이를 문 시작 자세. ctrl도 같은 관절 목표다 -->
+  <keyframe>
+    <key name="home"
+         qpos="0.316045 -1.127391 -2.125570 -1.459424 1.570792 0.316049 0.0025 0.0025 0.316045 -1.127391 -2.125570 -1.459424 1.570792 0.316049 0.0025 0.0025 0 0 0.25 1 0 0 0"
+         ctrl="0.316045 -1.127391 -2.125570 -1.459424 1.570792 0.316049 0.0025 0.316045 -1.127391 -2.125570 -1.459424 1.570792 0.316049 0.0025"/>
+  </keyframe>
+</mujoco>

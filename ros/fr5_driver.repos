@@ -1,0 +1,8 @@
+# FR5 ROS 2 드라이버 (외부 저장소) 버전 고정. vcstool 형식이라 `vcs import ros/ws/src < ros/fr5_driver.repos`로도 받을 수 있다.
+# ros/setup_fr5_driver.sh는 이 파일에서 url과 version을 읽고, 필요한 패키지만 sparse checkout한 뒤 ros/patches/를 적용한다.
+# version을 바꾸면 patch가 그 커밋에 맞는지 다시 확인한다.
+repositories:
+  frcobot_ros2:
+    type: git
+    url: https://github.com/FAIR-INNOVATION/frcobot_ros2.git
+    version: eea6fb85abd4f3d6beb5913eaab37bf2161a220b  # fairino_hardware_v3.0.0_robotV4.0.2 (2026-11-24)

@@ -4,7 +4,7 @@
 > 커밋 메시지·Git 규칙은 [`COMMIT_RULES.md`](./COMMIT_RULES.md)를 본다. 규칙을 바꾸려면 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 6절 절차를 따른다.
 > 리포: [`DTRos2/TwinTilt`](https://github.com/DTRos2/TwinTilt)
 > 기간: **2026.12.9 ~ 2026.12.31** (관문 일정은 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 4절)
-> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
+> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 드라이버) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
 
 ---
 
@@ -44,6 +44,8 @@
 | 번호 | 기능 | 언어 | 위치 | 사유 (C++이 아닌 경우) |
 |---|---|---|---|---|
 | 1 | 미로판 모델 | MJCF | `assets/mjcf/maze_board.xml` | 형식 |
+| 1 | 미로 모델 조립 (yaml → 벽 붙이기) | Python | `twintilt/sim/maze_model.py` | 개발 효율: 미로판 모델(`maze_board.xml`)에 yaml의 벽을 MuJoCo `MjSpec` Python API로 붙인다 |
+| 1 | 실제 미로 좌표 계산·도면 | Python | `scripts/real_maze_layout.py` | 일회성 도구: 판을 다시 잴 때만 실측 간격 → `real.yaml` 벽 좌표와 도면을 만든다 |
 | 2 | FR5 두 팔 모델 | MJCF (변환 도구는 Python) | `assets/mjcf/fr5_dual.xml` | 형식. 변환 도구는 일회성 |
 | 3 | 미로 생성기 | Python | `twintilt/sim/maze_gen.py` | 개발 효율: 학습에서만 쓰고, MuJoCo `MjSpec` Python API로 벽을 만드는 편이 훨씬 짧다 |
 | 4 | 거리맵 계산 | **C++** + 바인딩 | `core/src/sim/distance_map.cpp` | - (학습과 실제 루프가 같은 코드를 쓴다) |
@@ -59,7 +61,7 @@
 | 13 | 카메라 보정 | **C++** | `core/src/vision/calib.cpp` | - |
 | 14 | 공 추적 | **C++** | `core/src/vision/ball_tracker.cpp` | - (실시간 루프) |
 | 15 | IK 제어기 | **C++** | `core/src/control/ik_controller.cpp` | - (실시간 루프) |
-| 16 | FR5 통신 | **C++** | `core/src/control/fr5_driver.cpp` | - (FR5 C++ SDK) |
+| 16 | FR5 통신 | **C++** (Fairino 공식 ROS 2 드라이버) | `ros/` (`fr5_driver.repos`, `setup_fr5_driver.sh`, `patches/`, `twintilt_bringup/`) | - (공식 드라이버 `frcobot_ros2`를 고정 커밋으로 받아 patch해 쓴다. 리포에는 patch와 launch만 둔다. 12.11 변경) |
 | 17 | 안전 기능 | **C++** | `core/src/control/safety.cpp` | - (실제 로봇 명령 경로) |
 | 18 | 정책 실행 노드 | **C++** | `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론) |
 | - | 정책 내보내기 | Python | `scripts/export_onnx.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환 |
@@ -86,8 +88,10 @@ git config user.email "<GitHub 계정에 등록된 이메일>"   # 등록 안 �
 git checkout dev
 ```
 
-- C++ 빌드는 리포 루트에서 `cmake -S . -B build && cmake --build build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
-- Python 가상환경은 각자 리포 루트에 `.venv/`로 만들고 `pip install -e .`로 설치한다 (C++ 확장 `twintilt_core` 포함). `[제안]`
+- **Python은 3.10**으로 한다. Ubuntu 22.04의 시스템 Python이고, ROS 2 Humble(`rclpy`)이 이 버전으로만 동작한다. `pyproject.toml`의 `requires-python = "==3.10.*"`로 다른 버전 설치를 막는다. 3.10은 2026.10에 공식 지원이 끝나 라이브러리 새 버전이 3.10을 빼는 경우가 있으므로 라이브러리 버전 고정이 중요하다. (12.11 결정)
+- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev`. pybind11은 apt가 아니라 venv에 설치된 것을 쓴다(`.[dev]`, 버전 고정). `[제안]`
+- C++ 빌드는 venv를 활성화한 뒤 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
+- Python 가상환경은 각자 리포 루트에 `python3.10 -m venv .venv`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
 - FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. `[제안]`
 - 커밋 규칙 자동 검사(`git config core.hooksPath .githooks`)는 `.githooks/`가 리포에 추가되면 켠다. `[제안]`
 - 컴파일러, MuJoCo, Stable-Baselines3, PyTorch 버전은 **두 사람이 동일하게** 맞춘다. 버전이 다르면 같은 시드로도 결과가 달라져 비교 실험이 성립하지 않는다.
@@ -132,6 +136,7 @@ C++과 Python 양쪽에서 **같은 대상은 같은 이름**을 쓰도록 표�
 - 영문 소문자, 숫자, 하이픈(`-`)만 사용한다.
 - `<이름>`은 GitHub 아이디를 쓴다.
 - 이름만 쓰지 않고 **기능까지** 적는다. 한 사람이 여러 기능을 작업할 수 있기 때문이다.
+- **두 사람이 함께 작업하는 브랜치**(공용 뼈대처럼 둘의 작업이 함께 올라가는 것)는 `<이름>-`을 빼고 `<접두어>/<기능>`으로 쓴다 (예: `feature/core`). 이런 브랜치는 push 전에 항상 pull하고 강제 push(`--force`)를 하지 않는다. (12.11 추가)
 - 기능 이름은 가능하면 1.3절 표의 산출물 이름을 따른다 (`distance-map`, `env-multi`, `ik-controller`).
 
 | ✅ 좋은 예 | ❌ 나쁜 예 |
@@ -203,6 +208,7 @@ git branch -d feature/cce-distance-map
 | 제외 | 체크포인트(`*.zip`(SB3), `*.pt`, `*.pth`, `*.ckpt`, `*.onnx`), VecNormalize 통계(`*.pkl`), `checkpoints/` | 용량이 크다. 관문·최종 정책은 Release에 첨부 |
 | 제외 | 녹화 영상(`*.mp4`, `*.avi`, `*.mkv`), `recordings/` | 측면 웹캠·시뮬레이션 녹화. 용량이 크다. 공유 드라이브에 보관 |
 | 제외 | 장비별 설정(`configs/local/`, `*.local.yaml`), 카메라 보정 결과(`calib_*.json`) | 카메라 위치·조명·PC마다 다시 잡는다. `calib` 도구로 만든다 |
+| 제외 | FR5 ROS 2 드라이버 작업공간(`ros/ws/`) | `ros/setup_fr5_driver.sh`가 공식 드라이버를 받아 patch하고 빌드한다 |
 | 제외 | `MUJOCO_LOG.TXT`, `.ipynb_checkpoints/` | 실행 중 생기는 로컬 산출물 |
 | 제외 | `.vscode/`, `.idea/`, `.cache/`(clangd), `.env` | 개인 환경 설정·비밀정보 |
 
@@ -214,7 +220,7 @@ git branch -d feature/cce-distance-map
 
 | 항목 | 규칙 |
 |---|---|
-| FR5 IP·네트워크 | 두 FR5는 IP가 기본값(`192.168.58.2`)으로 같고 PC의 LAN 포트로 구분한다. IP와 포트(인터페이스) 매핑은 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/`)에 둔다 |
+| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). ROS 2 드라이버를 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분해 띄운다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇에는 한 PC의 드라이버만 붙인다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
 | 카메라 장치 | 장치 번호(`/dev/video0`)를 하드코딩하지 않고 설정 파일이나 인자로 받는다 |
 | 경로 | 모델·체크포인트·로그 출력 경로, 외부 SDK 경로는 인자·설정·CMake 변수로 받는다. 계정 경로(`/home/<이름>/...`)를 소스에 쓰지 않는다 |
 | 새 설정 추가 시 | `configs/*.example.yaml`을 함께 갱신하고 README 실행 절차에 반영한다 |
@@ -231,24 +237,24 @@ git branch -d feature/cce-distance-map
 |---|---|
 | 내부 계산 단위 | SI 단위(m, rad, s)로 계산한다. 계획서·설정에서 쓰는 deg·mm는 경계(설정 로드, 로그 출력)에서만 변환한다. C++·Python 모두 같다 |
 | 이름에 단위 표기 | 단위가 있는 변수·설정 키는 접미로 단위를 붙인다: `_m`, `_mm`, `_rad`, `_deg`, `_sec`, `_hz`, `_mps` (예: `tilt_rad`, `max_tilt_deg`, `control_hz`) |
-| 판 좌표계 | 원점은 판 중심, +X는 팔1 연결부 방향, +Y는 팔2 연결부 방향, +Z는 위 (`docs/maze_board_aruco.png`) |
-| 기울기 이름 | X축 기울기 = `pitch` (팔1 담당), Y축 기울기 = `roll` (팔2 담당) (계획서) |
+| 판 좌표계 | 원점은 판 중심, +X는 오른쪽 손잡이 방향, +Y는 판 위쪽 변 방향, +Z는 위 |
+| 기울기 이름 | X축 기울기 = `pitch` (두 손잡이 높이 차), Y축 기울기 = `roll` (두 손목 같은 방향 회전) |
 | 순서 | 2차원 값은 항상 `(x, y)` / `(pitch, roll)` 순서로 쓴다 |
 
 ### 7.2 에이전트와 팔 이름
 
 | 대상 | 이름 | 비고 |
 |---|---|---|
-| 팔1 (X축, pitch) | `arm_x` | PettingZoo 에이전트 이름, C++ 설정·로그, 설정 키에 공통으로 쓴다 |
-| 팔2 (Y축, roll) | `arm_y` | 〃 |
+| 왼쪽 손잡이를 잡는 팔 | `arm_l` | PettingZoo 에이전트 이름, C++ 설정·로그, 설정 키에 공통으로 쓴다 |
+| 오른쪽 손잡이를 잡는 팔 | `arm_r` | 〃 |
 
-"팔1/팔2", "left/right" 같은 다른 이름을 코드에 섞어 쓰지 않는다. 로봇 배치(마주 보기·90°)가 확정돼도 이름은 담당 축 기준으로 유지한다.
+"팔1/팔2", "arm_x/arm_y" 같은 다른 이름을 코드에 섞어 쓰지 않는다. 팔은 두 축에 함께 관여하므로 축이 아니라 잡는 손잡이(왼쪽·오른쪽, 위에서 본 판 기준)로 이름 짓는다.
 
 ### 7.3 관측·행동 형식
 
 - 관측 벡터의 순서와 단위는 `docs/obs_spec.md` 한 곳에만 정의한다. (계획서)
 - 관측은 계획서 표 순서를 따른다: 공 위치(2) · 공 속도(2) · 판 기울기(2) · 판 각속도(2) · 다음 경유점 방향(2) · 출구까지 경로 거리(1) = 11차원.
-- 행동은 축마다 목표 기울기 변화량 Δθ, 범위 -1°~+1°, 제어 주기 20Hz, 누적 기울기 ±15° 제한. (계획서)
+- 행동은 팔마다 (손잡이 높이 변화, 손목 회전 변화) 2차원, 모두 [-1, 1]로 정규화하고 단일 정책은 4차원을 한꺼번에 낸다. 이 값이 축마다 한 스텝 최대 ±1° 기울기 변화로 바뀌며, 제어 주기 20Hz, 누적 기울기 ±15° 제한. (`docs/obs_spec.md` 4절)
 - 관측 계산은 C++ `obs_builder`(1.3절) 하나로 구현하고, Python 학습 환경은 `twintilt_core` 바인딩으로, `run_real`은 직접 호출한다. 같은 계산을 두 언어로 따로 쓰지 않는다.
 
 ### 7.4 환경 버전 (`ENV_VERSION`)
@@ -296,10 +302,11 @@ git branch -d feature/cce-distance-map
 | `twintilt/` | Python 패키지: `sim/`(미로 생성기), `envs/`(Gymnasium·PettingZoo 환경, 보상, 랜덤화), `rl/`(커리큘럼, 학습 기록, MAPPO) | Python |
 | `scripts/` | Python 실행 진입점: `train_ppo.py`, `train_mappo.py`, `evaluate.py`, `export_onnx.py` | Python |
 | `tests/` | pytest 시험 (바인딩 결과 일치 시험 포함) | Python |
+| `ros/` | ROS 2: FR5 드라이버 버전 고정(`fr5_driver.repos`, vcstool 형식)·설치 스크립트·patch(`setup_fr5_driver.sh`, `patches/`), 실행 패키지 `twintilt_bringup`(launch). 작업공간 `ros/ws/`는 git 제외 | Bash, Python(launch) |
 | `assets/` | MuJoCo 모델(`mjcf/maze_board.xml`, `mjcf/fr5_dual.xml`, 메시) | MJCF |
 | `configs/` | 학습·환경·랜덤화·실제 로봇 설정 | YAML |
 | `analysis/` | 비교 분석 노트북, 그래프 | Python |
-| `hardware/` | 짐벌 받침대·연결부·손잡이 3D 프린팅 부품, ArUco 마커 | CAD |
+| `hardware/` | 손잡이(그리퍼 홈 포함) 3D 프린팅 부품, ArUco 마커 | CAD |
 | `docs/` | 계획서, 시나리오, 관측 명세, 실험·시험 기록, 트러블슈팅 | - |
 
 **최상위 신설 금지**: 새 산출물이 생기면 위 폴더 중 가장 맞는 폴더 하위에 넣는다. 최상위를 늘리면 이 표가 실제 리포와 어긋난다. (예외: `README.md`, `CONVENTIONS.md`, `COMMIT_RULES.md`, `CMakeLists.txt`, `pyproject.toml`, `.gitignore`, `.clang-format` 같은 루트 파일)
@@ -311,7 +318,7 @@ git branch -d feature/cce-distance-map
 ### 9.1 C++
 
 - 표준은 C++17, 빌드는 CMake로 한다. 컴파일 경고는 `-Wall -Wextra`로 켜고 경고 없이 빌드되게 한다.
-- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다.
+- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
 - 헤더는 `.hpp`, 구현은 `.cpp`. 헤더 가드는 `#pragma once`.
 - 모든 코드는 `twintilt` 네임스페이스 안에 둔다. 헤더에 `using namespace`를 쓰지 않는다.
 - `new`/`delete`를 직접 쓰지 않고 `std::unique_ptr`·`std::shared_ptr`·값 타입을 쓴다.
@@ -376,7 +383,7 @@ git branch -d feature/cce-distance-map
 - [ ] 같은 계산을 C++과 Python에 따로 구현하지 않았는가?
 - [ ] 파일명·변수·설정 키·브랜치명에 한글이나 대문자를 쓰지 않았는가?
 - [ ] 단위가 있는 이름에 단위 접미(`_deg`, `_m`, `_sec` …)를 붙였는가?
-- [ ] 팔 이름을 `arm_x` / `arm_y`로만 썼는가?
+- [ ] 팔 이름을 `arm_l` / `arm_r`로만 썼는가?
 - [ ] 경로·IP·하이퍼파라미터·임계값을 하드코딩하지 않고 설정·CMake 변수로 뺐는가?
 - [ ] (sim·env) 학습 조건이 바뀌는 변경이면 `ENV_VERSION`을 올리고 상대와 확인했는가?
 - [ ] (관측·행동) `docs/obs_spec.md`와 `obs_builder`가 같은 형식인가?

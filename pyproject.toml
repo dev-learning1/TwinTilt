@@ -1,0 +1,46 @@
+# Python 패키지 twintilt + C++ 확장 twintilt_core (CONVENTIONS.md 1.4절)
+#   python3.10 -m venv .venv && source .venv/bin/activate
+#   pip install -e ".[dev]"   # C++ 확장까지 빌드 (Eigen3 필요: sudo apt install -y libeigen3-dev)
+[build-system]
+# pybind11은 dev 의존성과 같은 버전으로 고정한다 (cmake 직접 빌드와 pip 빌드가 같은 버전을 쓰게)
+requires = ["scikit-build-core>=0.10", "pybind11==3.1.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "twintilt"
+version = "0.1.0"
+description = "TwinTilt: 두 FR5 협동 미로판 강화학습"
+# Ubuntu 22.04 시스템 Python = ROS 2 Humble(rclpy)과 같은 버전 (CONVENTIONS.md 2절)
+requires-python = "==3.10.*"
+# 버전 고정은 두 사람 환경을 맞춘 뒤 정한다 (CONVENTIONS.md 2절)
+dependencies = [
+  "gymnasium",  # 관측·행동 공간 (env_single, env_multi)
+  "mujoco",
+  "numpy",
+  "pettingzoo",  # 멀티에이전트 환경 (env_multi)
+  "PyYAML",
+  "tensorboard>=2.14",  # 학습 기록 (twintilt/rl/logger.py). 공개 Writer를 쓰므로 torch가 없어도 된다
+  "pillow>=10",  # 대시보드로 보내는 MuJoCo 화면의 JPEG (scripts/mujoco_bridge.py)
+  "torch>=2.1",  # MAPPO(twintilt/rl/mappo), PPO. CPU만 쓰면 download.pytorch.org/whl/cpu에서 받으면 가볍다
+]
+
+[project.optional-dependencies]
+dev = [
+  "matplotlib",  # scripts/plot_waypoints.py 확인 그림, scripts/plot_runs.py 학습 곡선
+  "openpyxl",  # scripts/update_run_history.py 실행 히스토리 엑셀
+  "pytest",
+  "ruff",
+  "clang-format==23.1.5",  # 버전마다 포맷 결과가 달라 고정한다
+  "pybind11==3.1.0",  # cmake로 직접 빌드할 때 venv에서 찾는다. build-system과 같은 버전
+]
+sb3 = [
+  "stable-baselines3",  # PPO 학습, RunLoggerCallback. 없어도 나머지는 동작한다
+]
+
+[tool.scikit-build]
+cmake.version = ">=3.22"
+wheel.packages = ["twintilt"]
+build-dir = "build/{wheel_tag}"
+
+[tool.scikit-build.cmake.define]
+TWINTILT_BUILD_TESTS = "OFF"
