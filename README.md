@@ -107,7 +107,7 @@ TwinTilt/
 | [`docs/maze_drawing.png`](docs/maze_drawing.png) | **미로판 실측 도면** (사진 없이 선으로, 1cm = 30px). 외벽·내벽(두께 0.3cm)·손잡이·입구·출구와 벽 사이 간격 실측값을 표시. 파란 치수는 실측 그대로, 빨간 치수는 모델에 넣은 값(괄호 안이 실측값). `scripts/real_maze_layout.py --drawing`으로 그림 |
 | [`docs/maze_sim_top.png`](docs/maze_sim_top.png) | MuJoCo 미로판 모델(`assets/mjcf/maze_board.xml` + `configs/mazes/real.yaml`)을 천장 카메라(`top`)로 렌더링한 그림. 주황 공이 입구, 회색 원이 출구, 좌우 사각형이 손잡이(왼쪽 `arm_l`, 오른쪽 `arm_r`) |
 | [`docs/maze_sim_tilted.png`](docs/maze_sim_tilted.png) | 같은 모델을 아래쪽(-Y)에서 비스듬히 본 그림. pitch +8°, roll +5°로 기울여 공이 +X, +Y 구석으로 굴러간 상태(obs_spec 1절 부호 확인) |
-| [`docs/obs_spec.md`](docs/obs_spec.md) | 관측·행동·미로 데이터 형식 명세 (초안, 관문 1에서 동결) |
+| [`docs/obs_spec.md`](docs/obs_spec.md) | 관측·행동·미로 데이터 형식 명세 (관문 1에서 확정) |
 | [`CONVENTIONS.md`](CONVENTIONS.md) · [`COMMIT_RULES.md`](COMMIT_RULES.md) | 협업 컨벤션과 커밋 규칙 |
 
 ## 실행
