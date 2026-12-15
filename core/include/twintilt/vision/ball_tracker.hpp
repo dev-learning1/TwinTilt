@@ -42,7 +42,8 @@ class BallTracker {
 
   void Reset() noexcept;
 
-  // t_sec: 프레임 시각 (단조 증가하는 시계) [s], bgr: 8비트 BGR 영상, projection: 이 프레임의 변환
+  // t_sec: 프레임의 촬영 시각 (BallKalman::Update와 같은 시계) [s], bgr: 8비트 BGR 영상,
+  // projection: 이 프레임의 변환
   FrameResult ProcessFrame(double t_sec, const cv::Mat& bgr, const BoardProjection& projection);
 
   // BallKalman::Estimate와 같다. 공을 놓쳤으면 std::nullopt

@@ -61,7 +61,9 @@ class BallKalman {
   // 추적을 지운다. 다음 Update가 새로 시작한다
   void Reset() noexcept;
 
-  // t_sec: 측정 시각 (카메라 프레임 시각, 단조 증가하는 시계) [s], pos_m: 판 좌표계 공 중심 [m]
+  // t_sec: 측정 시각 = 프레임의 **촬영 시각** (받은 시각이 아님) [s]. 제어 루프의 Estimate와 같은
+  // 단조 증가 시계여야 한다. 그래야 촬영→처리 지연만큼 Estimate가 앞으로 예측해 보정한다.
+  // pos_m: 판 좌표계 공 중심 [m]
   UpdateResult Update(double t_sec, const Eigen::Vector2d& pos_m) noexcept;
 
   // t_sec 시각으로 예측한 상태. 추적이 없거나, 마지막 측정에서 lost_timeout_sec보다 오래 지났거나,
