@@ -64,7 +64,13 @@ def parse_args() -> argparse.Namespace:
         help="도메인 랜덤화를 켠다 (경로를 안 주면 configs/randomize.yaml). 학습과 평가 환경에 같이 적용하고 "
         "run_config에 저장한다. 안 주면 꺼짐",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if (args.randomize is not None) != args.exp_id.endswith("-dr"):
+        parser.error(
+            "랜덤화를 켠 실행의 실험 ID는 -dr로 끝나야 하고, 끈 실행은 그렇지 않아야 합니다 "
+            "(CONVENTIONS 7.5절)"
+        )
+    return args
 
 
 def main() -> None:
@@ -118,10 +124,10 @@ def main() -> None:
         "env": env_config,
         "reward": dataclasses.asdict(reward_config),
     }
-    if randomize is not None:
-        run_config["randomize"] = (
-            randomize.to_dict()
-        )  # 평가(history, evaluate.py)가 같은 조건으로 돈다
+    randomize_dict = None if randomize is None else randomize.to_dict()
+    if randomize_dict is not None:
+        # 평가(history, evaluate.py)가 같은 조건으로 돈다
+        run_config["randomize"] = randomize_dict
     if curriculum_config is not None:
         run_config["curriculum"] = curriculum_config.to_dict()
     logger_config = load_logger_config(REPO_ROOT / "configs" / "logger.yaml")
@@ -142,6 +148,7 @@ def main() -> None:
             args.device,
             eval_env_fn=make_eval_env,
             curriculum=scheduler,
+            randomize=randomize_dict,
         )
         if args.resume:
             trainer.load(trainer.checkpoint_dir / LAST_CHECKPOINT)

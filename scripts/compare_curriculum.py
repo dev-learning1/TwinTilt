@@ -5,8 +5,9 @@
    레벨별 도달 스텝과 함께 json에 저장한다. runs/가 없으면 저장해 둔 json을 그대로 쓴다
 2. 실행 히스토리 엑셀(두 사람의 기록)과 그 json으로 그래프(PNG)를 그린다
 
-ENV_VERSION이 다른 결과는 섞지 않는다 (CONVENTIONS 7.4절). 기본은 지금 버전이다. v1의 파일 이름은
-E-01_*, 그 뒤 버전은 E-01_v<N>_*다.
+ENV_VERSION이 다르거나 도메인 랜덤화 켬/끔이 다른 결과는 섞지 않는다 (CONVENTIONS 7.4절). 기본은 지금 버전의
+랜덤화를 끈 실행이다. --randomize를 주면 랜덤화로 학습한 실행(실험 ID 접미사 -dr)끼리 비교한다.
+v1의 파일 이름은 E-01_*, 그 뒤 버전은 E-01_v<N>_*, 랜덤화를 켠 쪽은 뒤에 _dr이 붙는다.
 
 예: python scripts/compare_curriculum.py
 """
@@ -79,6 +80,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--data", type=Path, help="평가 수치 json (없으면 버전별 기본)")
     parser.add_argument("--out", default=FIGURES, type=Path)
     parser.add_argument("--env-version", type=int, default=ENV_VERSION)
+    parser.add_argument(
+        "--randomize",
+        action="store_true",
+        help="도메인 랜덤화로 학습한 실행(실험 ID 접미사 -dr)끼리 비교한다. 없으면 끈 실행끼리",
+    )
     return parser.parse_args()
 
 
@@ -115,22 +121,35 @@ def evaluate_stage(run, stage: int) -> dict[str, float | None]:
     }
 
 
-def file_prefix(env_version: int) -> str:
-    return "E-01" if env_version == 1 else f"E-01_v{env_version}"
+# 랜덤화로 학습한 실행의 실험 ID 접미사 (CONVENTIONS 7.5절)
+RANDOMIZE_SUFFIX = "-dr"
 
 
-def default_data(env_version: int) -> Path:
+def exp_id(base: str, randomized: bool) -> str:
+    return base + RANDOMIZE_SUFFIX if randomized else base
+
+
+def file_prefix(env_version: int, randomized: bool = False) -> str:
+    prefix = "E-01" if env_version == 1 else f"E-01_v{env_version}"
+    return prefix + ("_dr" if randomized else "")
+
+
+def default_data(env_version: int, randomized: bool = False) -> Path:
     suffix = "" if env_version == 1 else f"_env-v{env_version}"
-    return DATA_DIR / f"E-01_mappo_gate{suffix}.json"
+    return DATA_DIR / f"E-01_mappo_gate{suffix}{'_dr' if randomized else ''}.json"
 
 
-def collect(runs_root: Path, data_path: Path, env_version: int) -> dict:
+def collect(
+    runs_root: Path, data_path: Path, env_version: int, randomized: bool = False
+) -> dict:
     """MAPPO 실행의 1·3단계 평가와 레벨별 도달 스텝. runs/가 없으면 저장한 json."""
     # 평가는 지금 환경에서만 할 수 있다. 다른 버전은 저장한 json을 쓴다
     runs = [
         r
         for r in find_runs(runs_root)
-        if r.exp_id == MAPPO_ID and r.env_version == env_version == ENV_VERSION
+        if r.exp_id == exp_id(MAPPO_ID, randomized)
+        and r.condition == (env_version, randomized)
+        and env_version == ENV_VERSION
     ]
     if not runs:
         return json.loads(data_path.read_text(encoding="utf-8"))
@@ -153,7 +172,9 @@ def collect(runs_root: Path, data_path: Path, env_version: int) -> dict:
     return result
 
 
-def read_history(path: Path, env_version: int) -> tuple[dict, dict]:
+def read_history(
+    path: Path, env_version: int, randomized: bool = False
+) -> tuple[dict, dict]:
     """(algo → 시드별 행, algo → 시드별 평가 곡선 (N, 3) [step, 성공률, 도달 시간])."""
     book = load_workbook(path, read_only=True)
     values = book["실행 기록"].iter_rows(values_only=True)
@@ -163,11 +184,14 @@ def read_history(path: Path, env_version: int) -> tuple[dict, dict]:
     for values_row in values:
         row = dict(zip(header, values_row))
         algo = row.get("알고리즘")
-        expected = {"ppo": PPO_ID, "mappo": MAPPO_ID}.get(algo)
+        base = {"ppo": PPO_ID, "mappo": MAPPO_ID}.get(algo)
+        # 랜덤화 열이 없는 옛 기록은 끈 실행이다
+        label = row.get("랜덤화") or "끔"
         if (
-            expected
-            and row["실험 ID"] == expected
+            base
+            and row["실험 ID"] == exp_id(base, randomized)
             and row["ENV_VERSION"] == env_version
+            and label == ("켬" if randomized else "끔")
         ):
             rows[algo][int(row["시드"])] = row
             ids[row["실행 ID"]] = (algo, int(row["시드"]))
@@ -350,10 +374,10 @@ def plot_levels(gate: dict, out: Path, prefix: str) -> None:
 
 def main() -> None:
     args = parse_args()
-    prefix = file_prefix(args.env_version)
-    data = args.data or default_data(args.env_version)
-    gate = collect(args.runs, data, args.env_version)
-    rows, curves = read_history(args.history, args.env_version)
+    prefix = file_prefix(args.env_version, args.randomize)
+    data = args.data or default_data(args.env_version, args.randomize)
+    gate = collect(args.runs, data, args.env_version, args.randomize)
+    rows, curves = read_history(args.history, args.env_version, args.randomize)
     args.out.mkdir(parents=True, exist_ok=True)
     plot_learning(curves, args.out, prefix)
     plot_final(rows, stage4_reach(rows, gate), args.out, prefix)

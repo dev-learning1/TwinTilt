@@ -158,3 +158,14 @@ def test_ppo_and_mappo_get_same_randomization():
         ZeroSingle(), 3, config, **{**kwargs, "randomize": randomize.to_dict()}
     )
     assert saved.records == single.records
+
+
+def test_run_condition_groups_by_env_version_and_randomize(tmp_path):
+    def run(config, version=2):
+        return Run(tmp_path, "ppo", "x", 0, None, version, config, "", 0)
+
+    off = run({})
+    on = run({"randomize": load_randomize_config().to_dict()})
+    assert (off.randomized, on.randomized) == (False, True)
+    assert off.condition == (2, False) and on.condition == (2, True)
+    assert off.condition != on.condition != run({}, version=3).condition

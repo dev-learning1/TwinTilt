@@ -101,6 +101,13 @@ COLUMNS = [
         "버전이 다르면 서로 비교하지 않는다 (CONVENTIONS 7.4)",
     ),
     Column(
+        "랜덤화",
+        7,
+        None,
+        lambda r: "켬" if r["run"].randomized else "끔",
+        "도메인 랜덤화로 학습했는지. ENV_VERSION과 같이 묶어 비교한다 (CONVENTIONS 7.4)",
+    ),
+    Column(
         "git 커밋",
         11,
         None,
@@ -211,6 +218,9 @@ def read_previous(path: Path) -> tuple[dict[str, dict], dict[str, list[tuple]]]:
     header = next(values)
     records = (dict(zip(header, row)) for row in values)
     rows = {r["실행 ID"]: r for r in records if r.get("실행 ID")}
+    for row in rows.values():
+        # 랜덤화 열이 생기기 전에 쓴 행은 끈 실행이다
+        row["랜덤화"] = row.get("랜덤화") or "끔"
     curves: dict[str, list[tuple]] = {}
     for row in book[CURVE_SHEET].iter_rows(min_row=2, values_only=True):
         if row[0]:
@@ -236,6 +246,7 @@ def sort_key(cells: dict[str, Any]) -> tuple:
     return (
         cells["알고리즘"],
         cells["ENV_VERSION"],
+        cells["랜덤화"],
         cells["실험 ID"],
         cells["시드"],
     )
@@ -294,13 +305,14 @@ def write_runs(wb: Workbook, rows: list[dict[str, Any]]) -> None:
 
 
 def write_summary(wb: Workbook, rows: list[dict[str, Any]]) -> None:
-    """같은 (알고리즘, 실험 ID, 단계, ENV_VERSION)의 시드들을 수식으로 모은다."""
+    """같은 (알고리즘, 실험 ID, 단계, ENV_VERSION, 랜덤화)의 시드들을 수식으로 모은다."""
     sheet = wb.create_sheet(SUMMARY_SHEET)
     headers = [
         ("알고리즘", 9, None),
         ("실험 ID", 14, None),
         ("단계", 6, None),
         ("ENV_VERSION", 8, None),
+        ("랜덤화", 7, None),
         ("시드 수", 7, None),
         ("최종 평가된 시드 수", 9, None),
         ("평균 최종 성공률", 10, PCT),
@@ -320,10 +332,13 @@ def write_summary(wb: Workbook, rows: list[dict[str, Any]]) -> None:
         return f"'{RUNS_SHEET}'!${c}$2:${c}${last}"
 
     groups = sorted(
-        {(r["알고리즘"], r["실험 ID"], r["단계"], r["ENV_VERSION"]) for r in rows},
-        key=lambda g: (g[3], g[2] or 0, g[0], g[1]),
+        {
+            (r["알고리즘"], r["실험 ID"], r["단계"], r["ENV_VERSION"], r["랜덤화"])
+            for r in rows
+        },
+        key=lambda g: (g[3], g[4], g[2] or 0, g[0], g[1]),
     )
-    keys = ("알고리즘", "실험 ID", "단계", "ENV_VERSION")
+    keys = ("알고리즘", "실험 ID", "단계", "ENV_VERSION", "랜덤화")
     for r, group in enumerate(groups, start=2):
         for col, value in enumerate(group, start=1):
             sheet.cell(row=r, column=col, value=value)
@@ -345,14 +360,14 @@ def write_summary(wb: Workbook, rows: list[dict[str, Any]]) -> None:
             f"=COUNTIFS({crit})",
             f'=COUNTIFS({crit},{rng("최종 성공률")},"<>")',
             f'=IFERROR(AVERAGEIFS({rng("최종 성공률")},{crit}),"")',
-            f'=IF(F{r}>0,_xlfn.MINIFS({rng("최종 성공률")},{crit}),"")',
-            std("최종 성공률", f"G{r}"),
+            f'=IF(G{r}>0,_xlfn.MINIFS({rng("최종 성공률")},{crit}),"")',
+            std("최종 성공률", f"H{r}"),
             f'=IFERROR(AVERAGEIFS({rng("최종 도달 시간 [s]")},{crit}),"")',
-            std("최종 도달 시간 [s]", f"J{r}"),
+            std("최종 도달 시간 [s]", f"K{r}"),
             f'=IFERROR(AVERAGEIFS({rng("99% 도달 스텝")},{crit}),"")',
             f'=IFERROR(AVERAGEIFS({rng("학습 시간 [분]")},{crit}),"")',
         ]
-        for col, formula in enumerate(formulas, start=5):
+        for col, formula in enumerate(formulas, start=len(keys) + 1):
             sheet.cell(row=r, column=col, value=formula)
         for col, (_, _, fmt) in enumerate(headers, start=1):
             cell = sheet.cell(row=r, column=col)
@@ -414,7 +429,7 @@ def write_guide(wb: Workbook, out: Path) -> None:
             False,
         ),
         (
-            f"{SUMMARY_SHEET}: 같은 알고리즘·실험 ID·단계·ENV_VERSION의 시드들을 평균 낸 표 (수식). 평가 지표 규칙은 시드 3개 × 100회.",
+            f"{SUMMARY_SHEET}: 같은 알고리즘·실험 ID·단계·ENV_VERSION·랜덤화의 시드들을 평균 낸 표 (수식). 평가 지표 규칙은 시드 3개 × 100회.",
             False,
         ),
         (

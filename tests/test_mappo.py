@@ -8,6 +8,7 @@ import torch
 
 from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
 from twintilt.envs.obs import load_env_config
+from twintilt.envs.randomize import load_randomize_config
 from twintilt.rl.curriculum import (
     LEVEL_KEY,
     CurriculumConfig,
@@ -319,3 +320,24 @@ def test_one_level_curriculum_matches_no_curriculum(tmp_path):
     np.testing.assert_equal(vars(results[0]), vars(results[1]))
     for x, y in zip(*(t.policy.state_dict().values() for t in trainers)):
         torch.testing.assert_close(x, y, rtol=0, atol=0)
+
+
+def test_checkpoint_records_randomize_and_resume_checks_it(tmp_path):
+    """체크포인트에 랜덤화 조건을 적고, 이어 학습할 때 다르면 거절한다 (CONVENTIONS 7.4)."""
+    cfg = load_randomize_config().to_dict()
+    writer = InMemoryWriter()
+    logger = RunLogger("mappo", "d", 0, {}, root=tmp_path, writer=writer)
+    first = MappoTrainer(SMALL, short_env, logger, 0, randomize=cfg)
+    first.train()
+    logger.close()
+    path = first.checkpoint_dir / LAST_CHECKPOINT
+    assert load_checkpoint(path)["randomize"] == cfg
+
+    for other in (None, {**cfg, "step": {"camera_noise_m": 0.001}}):
+        logger = RunLogger(
+            "mappo", "d", 0, {}, root=tmp_path, writer=writer, resume=True
+        )
+        second = MappoTrainer(SMALL, short_env, logger, 0, randomize=other)
+        with pytest.raises(ValueError, match="랜덤화"):
+            second.load(path)
+        logger.close()

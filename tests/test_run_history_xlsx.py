@@ -58,3 +58,42 @@ def test_rows_from_another_pc_are_kept(tmp_path, monkeypatch):
     curves = list(book[script.CURVE_SHEET].iter_rows(min_row=2, values_only=True))
     assert [c[0] for c in curves] == ["mappo/env-v1/b_s0", "ppo/env-v1/a_s0"]
     assert book[script.SUMMARY_SHEET].max_row >= 3
+
+
+def test_randomize_column_and_summary_groups(tmp_path, monkeypatch):
+    """랜덤화 켬/끔은 별도 열이고 요약 표에서도 따로 묶인다. 열이 없던 옛 행은 끔으로 읽는다."""
+    from twintilt.envs.randomize import load_randomize_config
+
+    script = load_script()
+    out = tmp_path / "history.xlsx"
+    runs = tmp_path / "runs"
+    write_run(runs, "ppo", "e")
+    config = {
+        "algo": "ppo",
+        "exp_id": "e-dr",
+        "seed": 0,
+        "stage": 3,
+        "env_version": 1,
+        "randomize": load_randomize_config().to_dict(),
+    }
+    with RunLogger("ppo", "e-dr", 0, config, root=runs) as logger:
+        logger.log_scalar(Tags.TRAIN_SUCCESS_RATE, 1.0, 100)
+        logger.log_scalar(Tags.TRAIN_EPISODE_LENGTH, 50.0, 100)
+        logger.log_scalar(Tags.EVAL_SUCCESS_RATE, 0.9, 100)
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--runs", str(runs), "--out", str(out), "--no-eval"]
+    )
+    script.main()
+    book = load_workbook(out)
+    header = [c.value for c in book[script.RUNS_SHEET][1]]
+    col = header.index("랜덤화")
+    labels = {
+        row[header.index("실험 ID")]: row[col]
+        for row in book[script.RUNS_SHEET].iter_rows(min_row=2, values_only=True)
+    }
+    assert labels == {"e": "끔", "e-dr": "켬"}
+    summary = [
+        row for row in book[script.SUMMARY_SHEET].iter_rows(min_row=2, values_only=True)
+    ]
+    groups = {(r[1], r[4]) for r in summary if r[1]}
+    assert groups == {("e", "끔"), ("e-dr", "켬")}
