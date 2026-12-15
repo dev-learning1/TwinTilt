@@ -1,6 +1,6 @@
 # 보상 계수 (docs/obs_spec.md 7절). 바꾸면 ENV_VERSION을 올린다.
-progress_coef_per_m: 10.0   # k [결정 필요]
-smooth_coef: 0.01           # λ [결정 필요]
+progress_coef_per_m: 10.0   # k (12.14 확정, obs_spec 9절 5번)
+smooth_coef: 0.01           # λ (12.14 확정, obs_spec 9절 5번)
 time_penalty: 0.01          # 매 스텝
 success_reward: 100.0
 timeout_penalty: 10.0

@@ -23,8 +23,8 @@ MAX_STEP_TILT_DEG = 1.0
 class RewardConfig:
     """보상 계수. 기본값은 configs/reward.yaml과 같게 둔다. 감점도 양수로 적는다."""
 
-    progress_coef_per_m: float = 10.0  # k [결정 필요]
-    smooth_coef: float = 0.01  # λ [결정 필요]
+    progress_coef_per_m: float = 10.0  # k (12.14 확정, obs_spec 9절 5번)
+    smooth_coef: float = 0.01  # λ (12.14 확정, obs_spec 9절 5번)
     time_penalty: float = 0.01
     success_reward: float = 100.0
     timeout_penalty: float = 10.0
