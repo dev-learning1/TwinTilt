@@ -1,0 +1,27 @@
+# 공 추적 설정 (계획서 기능 14). C++ BallDetectorConfig·BallKalmanConfig 기본값과 같게 둔다
+# (core/include/twintilt/vision/). [결정 필요] 값은 실물 공·조명·카메라 영상으로 다시 잡는다.
+# 카메라 보정(기능 13, 영상 → 판 좌표)은 여기에 넣지 않는다.
+
+# 예측 위치 둘레에서 먼저 찾는 정사각형 반폭 [px]. 못 찾으면 영상 전체에서 찾는다
+search_half_size_px: 80
+
+detector:
+  # HSV 색 범위 (OpenCV 범위: H 0~179, S·V 0~255). 주황 탁구공 기준 [결정 필요]
+  hue_min: 5
+  hue_max: 25
+  sat_min: 120
+  val_min: 100
+  morph_kernel_px: 5        # 반사광 구멍·점 노이즈를 지우는 닫기·열기 커널. 0이면 생략
+  min_radius_px: 6.0        # 0.7m 높이, 848×480에서 공 반지름 ≈ 18px
+  max_radius_px: 60.0
+  min_fill_ratio: 0.6       # 덩어리 면적 ÷ 외접 사각형의 내접원 면적
+  min_aspect_ratio: 0.6     # 외접 사각형 짧은 변 ÷ 긴 변
+
+kalman:
+  meas_noise_m: 0.002       # 측정 위치 표준편차
+  accel_noise_mps2: 3.0     # 가속도 노이즈 표준편차 [결정 필요]
+  init_vel_std_mps: 0.5     # 시작할 때 속도 표준편차
+  gate_base_m: 0.02         # 예측에서 gate_base_m + max_speed_mps × 경과 시간보다 멀면 버림
+  max_speed_mps: 1.5
+  max_consecutive_rejects: 3  # 연속으로 버리면 새 측정에서 다시 시작
+  lost_timeout_sec: 0.5     # obs_spec 9절 7번: 0.5초까지 예측, 넘으면 놓침

@@ -11,7 +11,7 @@ endif()
 
 # 학습(바인딩)과 실제 로봇(run_real)이 함께 쓰는 C++ 본체.
 # 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp), 행동 변환(control/tilt_action.cpp),
-# IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp)
+# IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -19,6 +19,7 @@ add_library(twintilt_core_cpp STATIC
   src/control/tilt_action.cpp
   src/control/ik_controller.cpp
   src/control/safety.cpp
+  src/vision/ball_kalman.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp
@@ -28,6 +29,22 @@ target_link_libraries(twintilt_core_cpp
 target_compile_definitions(twintilt_core_cpp PRIVATE TWINTILT_VERSION="${PROJECT_VERSION}")
 # Python 확장 모듈에 정적 링크하므로 PIC로 빌드한다
 set_target_properties(twintilt_core_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# 카메라 영상 처리(공 검출). OpenCV가 필요하고 실제 로봇에서만 쓰므로 Python 모듈과 따로 빌드한다
+find_package(OpenCV 4 QUIET COMPONENTS core imgproc)
+option(TWINTILT_BUILD_VISION "OpenCV 영상 처리 라이브러리 twintilt_vision 빌드" ${OpenCV_FOUND})
+if(TWINTILT_BUILD_VISION)
+  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc)
+  add_library(twintilt_vision STATIC
+    src/vision/ball_detector.cpp
+    src/vision/ball_tracker.cpp
+  )
+  target_include_directories(twintilt_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(twintilt_vision
+    PUBLIC twintilt_core_cpp opencv_core opencv_imgproc
+    PRIVATE twintilt_warnings
+  )
+endif()
 
 if(TWINTILT_BUILD_PYTHON)
   # Python 3.10 고정 (ROS 2 Humble과 같은 버전). venv를 활성화했으면 venv의 Python을 먼저 찾는다
