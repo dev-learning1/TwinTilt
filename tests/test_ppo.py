@@ -7,6 +7,7 @@ import pytest
 
 from twintilt.envs.env_single import MazeTiltSingleEnv
 from twintilt.envs.obs import load_env_config
+from twintilt.envs.randomize import load_randomize_config
 from twintilt.rl.logger import InMemoryWriter, RunLogger, Tags
 from twintilt.rl.mappo.config import MappoConfig
 from twintilt.rl.ppo.config import PpoConfig, load_ppo_config
@@ -149,3 +150,26 @@ def _start_at(env, start_m):
         return reset(seed=seed, options={**(options or {}), "start_m": start_m})
 
     return wrapped
+
+
+def test_checkpoint_records_randomize_and_resume_checks_it(tmp_path):
+    """체크포인트에 랜덤화 조건을 적고, 이어 학습할 때 다르면 거절한다 (CONVENTIONS 7.4)."""
+    cfg = load_randomize_config().to_dict()
+    writer = InMemoryWriter()
+    logger = RunLogger("ppo", "d", 0, {}, root=tmp_path, writer=writer)
+    first = PpoTrainer(SMALL, short_env, logger, 0, randomize=cfg)
+    first.train()
+    first.close()
+    logger.close()
+    meta = load_checkpoint_meta(first.checkpoint_dir / LAST_CHECKPOINT)
+    assert meta["randomize"] == cfg
+
+    for other in (None, {**cfg, "step": {"camera_noise_m": 0.001}}):
+        logger = RunLogger("ppo", "d", 0, {}, root=tmp_path, writer=writer, resume=True)
+        second = PpoTrainer(SMALL, short_env, logger, 0, randomize=other)
+        try:
+            with pytest.raises(ValueError, match="랜덤화"):
+                second.load(second.checkpoint_dir / LAST_CHECKPOINT)
+        finally:
+            second.close()
+            logger.close()

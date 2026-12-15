@@ -52,14 +52,18 @@ class MappoTrainer:
         device: str = "cpu",
         eval_env_fn: Callable[[], MazeTiltMultiEnv] | None = None,
         curriculum: CurriculumScheduler | None = None,
+        randomize: dict[str, Any] | None = None,
     ) -> None:
         """
         Args:
             env_fn: 학습 환경을 만드는 함수. 커리큘럼을 쓰면 CurriculumMultiEnv를 돌려준다.
             eval_env_fn: 평가 환경. None이면 env_fn.
             curriculum: 커리큘럼 스케줄러. None이면 env_fn의 미로 하나로 학습한다.
+            randomize: 학습 환경의 도메인 랜덤화 설정(`RandomizationConfig.to_dict()`). 끄면 None.
+                체크포인트에 기록하고, 이어 학습할 때 다르면 거절한다. 환경은 env_fn이 만든다.
         """
         self.config = config
+        self.randomize = randomize
         self.curriculum = curriculum
         self.logger = logger
         self.seed = seed
@@ -274,6 +278,7 @@ class MappoTrainer:
             else self.value_norm.state_dict(),
             "config": self.config.to_dict(),
             "env_version": ENV_VERSION,
+            "randomize": self.randomize,
             "global_step": self.global_step,
             "seed": self.seed,
             "best": None if self.best is None else vars(self.best),
@@ -298,6 +303,11 @@ class MappoTrainer:
             ValueError: ENV_VERSION, 학습 설정, 커리큘럼 사용 여부가 체크포인트와 다를 때.
         """
         data = load_checkpoint(path, self.device)
+        if data.get("randomize") != self.randomize:
+            raise ValueError(
+                "도메인 랜덤화 조건이 다릅니다: "
+                f"체크포인트 {data.get('randomize')}, 지금 {self.randomize}"
+            )
         saved, current = data["config"], self.config.to_dict()
         different = sorted(
             k for k in current if k not in RESUMABLE_KEYS and saved.get(k) != current[k]

@@ -23,6 +23,7 @@ from twintilt.envs import ENV_VERSION
 from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_multi import AGENTS, MazeTiltMultiEnv
 from twintilt.envs.env_single import MazeTiltSingleEnv
+from twintilt.envs.randomize import RandomizationConfig
 from twintilt.envs.reward import RewardConfig
 from twintilt.rl.curriculum import (
     CurriculumConfig,
@@ -37,6 +38,8 @@ from twintilt.rl.mappo.curriculum_env import CurriculumMultiEnv
 STAGES = (1, 2, 3, 4)
 EPISODES = 100  # README: 100회
 SEED = 20000  # 최종 평가와 같다. 학습 중 평가(10000)와 다르다
+# evaluate_run의 randomize 기본값: 그 실행이 학습한 랜덤화 조건(run_config)을 쓴다
+RUN_RANDOMIZE = "run"
 CHECKPOINT_EXT = {"ppo": ".zip", "mappo": ".pt"}
 
 END_SUCCESS, END_TIMEOUT, END_OFF_BOARD = "success", "timeout", "off_board"
@@ -182,10 +185,13 @@ def evaluate_single(
     episodes: int = EPISODES,
     seed: int = SEED,
     random_maze: RandomMazeConfig | None = None,
+    randomize: RandomizationConfig | Mapping[str, Any] | None = None,
 ) -> StageResult:
-    """단일 정책(PPO)을 그 단계에서 평가한다."""
+    """단일 정책(PPO)을 그 단계에서 평가한다. randomize가 있으면 도메인 랜덤화를 켠 환경에서 평가한다."""
     env = CurriculumEnv(
-        MazeTiltSingleEnv(None, _copy(env_config), reward_config),
+        MazeTiltSingleEnv(
+            None, _copy(env_config), reward_config, randomize=_plain(randomize)
+        ),
         stage_config(stage, random_maze or RandomMazeConfig()),
         eval=True,
     )
@@ -214,11 +220,14 @@ def evaluate_multi(
     episodes: int = EPISODES,
     seed: int = SEED,
     random_maze: RandomMazeConfig | None = None,
+    randomize: RandomizationConfig | Mapping[str, Any] | None = None,
 ) -> StageResult:
     """두 에이전트 정책(MAPPO)을 그 단계에서 평가한다. 지표는 첫 에이전트의 info로 잰다
     (판·공 상태와 성공 여부는 두 에이전트가 같다)."""
     env = CurriculumMultiEnv(
-        MazeTiltMultiEnv(None, _copy(env_config), reward_config),
+        MazeTiltMultiEnv(
+            None, _copy(env_config), reward_config, randomize=_plain(randomize)
+        ),
         stage_config(stage, random_maze or RandomMazeConfig()),
         eval=True,
     )
@@ -236,6 +245,11 @@ def evaluate_multi(
         return _run(env.core, episode, stage, episodes, seed)
     finally:
         env.close()
+
+
+def _plain(randomize):
+    """Mapping은 dict로 (환경은 dict·설정 객체·경로를 받는다)."""
+    return dict(randomize) if isinstance(randomize, Mapping) else randomize
 
 
 def _copy(env_config: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -278,8 +292,12 @@ def evaluate_run(
     episodes: int = EPISODES,
     seed: int = SEED,
     checkpoint: str = "best",
+    randomize: RandomizationConfig | Mapping[str, Any] | None | str = RUN_RANDOMIZE,
 ) -> dict[int, StageResult]:
     """실행 폴더의 체크포인트를 그 실행의 환경·보상 설정으로 단계마다 평가한다.
+
+    randomize: 기본은 그 실행이 학습한 랜덤화 조건(run_config)을 그대로 쓴다. 설정을 주면 그 조건으로,
+        None을 주면 끄고 평가한다 (학습 끔/켬 × 평가 끔/켬 비교용).
 
     Raises:
         ValueError: 실행의 ENV_VERSION이 지금 코드와 다를 때 (다른 환경 조건의 정책이다).
@@ -294,6 +312,8 @@ def evaluate_run(
         raise FileNotFoundError(f"체크포인트가 없습니다: {path}")
     env_config = run.config["env"]
     reward_config = RewardConfig(**run.config["reward"])
+    if isinstance(randomize, str) and randomize == RUN_RANDOMIZE:
+        randomize = run.config.get("randomize")
     curriculum = run.config.get("curriculum")
     random_maze = (
         CurriculumConfig.from_dict(curriculum).random_maze
@@ -315,6 +335,7 @@ def evaluate_run(
             episodes=episodes,
             seed=seed,
             random_maze=random_maze,
+            randomize=randomize,
         )
         for stage in stages
     }

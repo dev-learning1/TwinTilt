@@ -23,8 +23,10 @@ from datetime import datetime
 from pathlib import Path
 
 from twintilt.envs import ENV_VERSION
+from twintilt.envs.randomize import RANDOMIZE_YAML, load_randomize_config
 from twintilt.rl.evaluation import (
     EPISODES,
+    RUN_RANDOMIZE,
     SEED,
     STAGES,
     StageResult,
@@ -60,6 +62,21 @@ def parse_args() -> argparse.Namespace:
         "--checkpoint", default="best", help="확장자 뺀 이름: best, last, step_<N>"
     )
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--randomize",
+        nargs="?",
+        const=RANDOMIZE_YAML,
+        default=None,
+        type=Path,
+        metavar="YAML",
+        help="실행이 학습한 조건 대신 이 도메인 랜덤화를 켜고 평가한다 (경로를 안 주면 configs/randomize.yaml)",
+    )
+    group.add_argument(
+        "--no-randomize",
+        action="store_true",
+        help="실행이 랜덤화로 학습했어도 끄고 평가한다. 둘 다 안 주면 실행이 학습한 조건으로 평가한다",
+    )
     parser.add_argument(
         "--out", type=Path, help="결과 json (에피소드별 기록 포함). 없으면 표만 출력"
     )
@@ -98,7 +115,15 @@ def _init_worker() -> None:
 
 def _evaluate(path: Path, stage: int, args: argparse.Namespace) -> StageResult:
     run = load_run(path)
-    return evaluate_run(run, [stage], args.episodes, args.seed, args.checkpoint)[stage]
+    if args.no_randomize:
+        randomize = None
+    elif args.randomize is not None:
+        randomize = load_randomize_config(args.randomize)
+    else:
+        randomize = RUN_RANDOMIZE  # 실행이 학습한 조건
+    return evaluate_run(
+        run, [stage], args.episodes, args.seed, args.checkpoint, randomize
+    )[stage]
 
 
 def run_all(
@@ -159,12 +184,20 @@ def markdown_table(stages: dict[int, dict]) -> str:
     return "\n".join(lines)
 
 
+def randomize_label(args: argparse.Namespace) -> str:
+    if args.no_randomize:
+        return "끔"
+    if args.randomize is not None:
+        return f"켬 ({args.randomize})"
+    return "실행의 학습 조건"
+
+
 def main() -> None:
     args = parse_args()
     runs = select_runs(args)
     print(
         f"{len(runs)}개 실행 × {len(args.stages)}단계 × {args.episodes}회, "
-        f"seed {args.seed}, 체크포인트 {args.checkpoint}",
+        f"seed {args.seed}, 체크포인트 {args.checkpoint}, 랜덤화 {randomize_label(args)}",
         file=sys.stderr,
     )
     results = run_all(runs, args)
@@ -192,6 +225,7 @@ def main() -> None:
             "episodes": args.episodes,
             "seed": args.seed,
             "checkpoint": args.checkpoint,
+            "randomize": randomize_label(args),
             "groups": {
                 name: {str(stage): stat for stage, stat in stages.items()}
                 for name, stages in grouped.items()

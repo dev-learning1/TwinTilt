@@ -33,7 +33,7 @@ DEFAULT_STORE = Path(
 LOG_PATTERNS = ("events.out.tfevents.*", "config*.yaml", "git_rev*.txt")
 CURVE_POINTS = 200
 RUNNING_WITHIN_SEC = 120
-SUMMARY_VERSION = 4
+SUMMARY_VERSION = 5
 # 실행을 비교할 때 설정 변경으로 보지 않는 키
 IGNORED_CONFIG_KEYS = {
     "algo",
@@ -126,6 +126,7 @@ def dashboard_summary(run_id: str, run_dir: Path) -> dict[str, Any]:
         "seed": run.seed,
         "stage": run.stage,
         "envVersion": run.env_version,
+        "randomized": run.randomized,
         "startedAt": start.timestamp() if start else None,
         "durationSec": None if minutes is None else minutes * 60,
         "steps": totals["steps"],

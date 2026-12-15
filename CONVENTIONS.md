@@ -263,9 +263,10 @@ git branch -d feature/cce-distance-map
 
 - `twintilt/envs/__init__.py`에 정수 `ENV_VERSION`을 둔다.
 - 다음을 바꾸면 `ENV_VERSION`을 1 올린다: MJCF 모델(치수·질량·마찰·관절), 미로 생성기, 거리맵, 관측 계산(C++ `obs_builder` 포함), 행동 범위, 보상 식·계수, 종료 조건.
-- 도메인 랜덤화 **범위**는 설정 파일 값이므로 버전을 올리지 않는다. 단 랜덤화 대상 항목을 추가·삭제하면 올린다.
+- **도메인 랜덤화는 버전을 올리지 않는다.** 랜덤화는 기본이 꺼짐이고, 끈 상태의 관측·보상·종료가 도입 전과 비트 단위로 같다는 시험(`tests/test_randomize.py`의 `test_off_matches_saved_baseline`, 기준은 `tests/data/core_baseline.npz`)이 있으면 범위를 바꾸거나 항목을 추가·삭제해도 올리지 않는다. 그 시험이 깨지면 끈 환경이 바뀐 것이므로 위 규칙대로 올린다. 대신 켠 실행은 랜덤화 설정을 아래처럼 기록하고 켬/끔을 나눠 비교한다.
 - 버전을 올리는 PR은 상대 승인 필수이고, 커밋 본문에 `ENV_VERSION: n → n+1`과 바뀐 내용을 적는다.
-- 학습 실행 폴더, 체크포인트·ONNX 메타데이터에 `ENV_VERSION`을 기록한다. 버전이 다른 결과끼리는 비교 그래프에 함께 넣지 않는다. `run_real`은 ONNX의 `ENV_VERSION`이 현재 코드와 다르면 실행을 거부한다.
+- 학습 실행 폴더, 체크포인트·ONNX 메타데이터에 `ENV_VERSION`을 기록한다. 랜덤화로 학습했으면 켠 설정(범위 포함)을 `config.yaml`의 `randomize`와 체크포인트 메타데이터의 `randomize`에도 기록한다 (끈 실행은 없거나 `null`). ONNX를 내보낼 때는 체크포인트의 값을 그대로 옮긴다. 이어 학습할 때 `randomize`가 다르면 거절한다.
+- 비교는 `(ENV_VERSION, 랜덤화 켬/끔)`이 같은 결과끼리만 한다. 비교 도구(`compare_curriculum.py`)와 실행 히스토리(`update_run_history.py`의 `랜덤화` 열과 요약 표)가 이 둘로 묶는다. 버전이 다른 결과끼리는 비교 그래프에 함께 넣지 않는다. `run_real`은 ONNX의 `ENV_VERSION`이 현재 코드와 다르면 실행을 거부한다.
 
 ### 7.5 학습 실행 이름과 시드
 
@@ -275,6 +276,7 @@ git branch -d feature/cce-distance-map
 | `algo` | `ppo` 또는 `mappo` | |
 | 시드 | 비교 실험은 시드 `0, 1, 2` 세 개 고정 (계획서: 시드 3개) | |
 | 학습 스텝 | 비교 실험은 두 방식 동일 (계획서 예: 500만 스텝) | |
+| 랜덤화를 켠 실행 | 실험 ID 끝에 `-dr`을 붙인다. 폴더는 같은 `env-v<ENV_VERSION>` 아래에 둔다 | `E-06-dr` |
 | 설정 저장 | 실행 폴더에 그 실행에 쓴 설정 yaml 사본과 git 커밋 해시를 남긴다 | `config.yaml`, `git_rev.txt` |
 | TensorBoard 태그 | `<영역>/<지표>` 형식, 두 방식이 같은 태그명을 쓴다 | `eval/success_rate`, `train/episode_reward` |
 

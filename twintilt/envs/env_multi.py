@@ -21,6 +21,7 @@ from gymnasium import spaces
 from pettingzoo import ParallelEnv
 
 from twintilt.envs.core import MazeTiltCore
+from twintilt.envs.randomize import RandomizationConfig
 from twintilt.envs.reward import RewardConfig
 from twintilt.sim.maze_model import Maze
 
@@ -50,10 +51,11 @@ class MazeTiltMultiEnv(ParallelEnv):
         env_config: dict[str, Any] | str | Path | None = None,
         reward_config: RewardConfig | str | Path | None = None,
         render_mode: str | None = None,
+        randomize: RandomizationConfig | dict[str, Any] | str | Path | None = None,
     ) -> None:
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
             raise ValueError(f"지원하지 않는 render_mode: {render_mode}")
-        self.core = MazeTiltCore(maze, env_config, reward_config)
+        self.core = MazeTiltCore(maze, env_config, reward_config, randomize)
         self.render_mode = render_mode
         self.possible_agents = list(AGENTS)
         self.agents: list[str] = []
