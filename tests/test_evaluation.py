@@ -9,6 +9,7 @@ from twintilt.envs import ENV_VERSION
 from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_multi import AGENTS
 from twintilt.envs.obs import load_env_config
+from twintilt.envs.randomize import load_randomize_config
 from twintilt.envs.reward import RewardTerms
 from twintilt.rl.evaluation import (
     END_OFF_BOARD,
@@ -142,3 +143,18 @@ def test_evaluate_run_refuses_other_env_version(tmp_path):
     )
     with pytest.raises(ValueError, match="ENV_VERSION"):
         evaluate_run(run)
+
+
+def test_ppo_and_mappo_get_same_randomization():
+    """랜덤화를 켜도 같은 seed면 PPO와 MAPPO가 같은 조건으로 평가된다."""
+    config = short_config()
+    randomize = load_randomize_config()
+    kwargs = {"episodes": 3, "seed": 7, "randomize": randomize}
+    single = evaluate_single(ZeroSingle(), 3, config, **kwargs)
+    multi = evaluate_multi(ZeroMulti(), 3, config, **kwargs)
+    assert single.records == multi.records
+    # dict(run_config에 저장한 형식)로 줘도 같다
+    saved = evaluate_single(
+        ZeroSingle(), 3, config, **{**kwargs, "randomize": randomize.to_dict()}
+    )
+    assert saved.records == single.records

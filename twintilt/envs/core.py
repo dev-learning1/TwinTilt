@@ -25,6 +25,16 @@ import numpy as np
 import twintilt_core
 
 from twintilt.envs.obs import load_env_config, make_obs_config
+from twintilt.envs.randomize import (
+    TAG_EPISODE,
+    TAG_STEP_NOISE,
+    DomainRandomizer,
+    EpisodeParams,
+    ObsDelay,
+    RandomizationConfig,
+    as_randomize_config,
+    derive_rng,
+)
 from twintilt.envs.reward import (
     MAX_STEP_TILT_DEG,
     RewardConfig,
@@ -77,6 +87,8 @@ class InfoKeys:
     REWARD_TERMS = "reward_terms"  # step만
     # 이번 스텝에 공이 출구 원에 들어간 순간의 속도 [m/s]. 들어가지 않았으면 None. step만
     EXIT_ENTRY_SPEED_MPS = "exit_entry_speed_mps"
+    # 이번 에피소드에 뽑은 랜덤화 값 (dict). 랜덤화를 켰을 때만 있다
+    RANDOMIZATION = "randomization"
 
 
 @dataclass(frozen=True)
@@ -142,12 +154,14 @@ class MazeTiltCore:
         maze: Maze | str | Path | None = None,
         env_config: dict[str, Any] | str | Path | None = None,
         reward_config: RewardConfig | str | Path | None = None,
+        randomize: RandomizationConfig | dict[str, Any] | str | Path | None = None,
     ) -> None:
         """
         Args:
             maze: 미로 또는 미로 yaml 경로. None이면 커리큘럼 1단계(벽 없는 판).
             env_config: load_env_config 결과 또는 env.yaml 경로. None이면 configs/env.yaml.
             reward_config: 보상 계수 또는 reward.yaml 경로. None이면 configs/reward.yaml.
+            randomize: 도메인 랜덤화 설정 또는 randomize.yaml 경로. None이면 꺼짐(난수도 뽑지 않는다).
         """
         if env_config is None or isinstance(env_config, (str, Path)):
             env_config = load_env_config(env_config or ENV_YAML)
@@ -173,6 +187,15 @@ class MazeTiltCore:
         self.obs_builder: twintilt_core.ObsBuilder | None = None
         self.n_substeps = 0
         self._renderer: mujoco.Renderer | None = None
+        self.randomize_config = as_randomize_config(randomize)
+        self.randomizer = (
+            None
+            if self.randomize_config is None
+            else DomainRandomizer(self.randomize_config)
+        )
+        self.episode_params: EpisodeParams | None = None
+        self._noise_rng: np.random.Generator | None = None
+        self._obs_delay = ObsDelay()
         self._set_maze(_as_maze(maze))
 
         self.step_count = 0
@@ -193,7 +216,8 @@ class MazeTiltCore:
         """판을 수평으로 두고 공을 출발점(± start_noise_m)에 정지 상태로 놓는다.
 
         Args:
-            rng: 출발 위치 노이즈에 쓰는 난수 생성기.
+            rng: 출발 위치 노이즈에 쓰는 난수 생성기. 랜덤화를 켜도 이 생성기에서는 출발 노이즈만 뽑는다
+                (랜덤화 값은 이 생성기의 상태에서 따로 만든 생성기로 뽑는다).
             maze: 바꿀 미로. None이면 지금 미로를 그대로 쓴다.
             start_m: (2,) 출발점 [m]. None이면 미로의 start_m. 노이즈는 여기에 더한다.
 
@@ -207,6 +231,12 @@ class MazeTiltCore:
         assert (
             self.maze is not None and self.model is not None and self.data is not None
         )
+
+        if self.randomizer is not None:
+            # 출발 노이즈를 뽑기 전 상태에서 만든다. 어느 쪽이든 rng는 소비하지 않는다
+            self.episode_params = self.randomizer.sample(derive_rng(rng, TAG_EPISODE))
+            self._noise_rng = derive_rng(rng, TAG_STEP_NOISE)
+            self.randomizer.apply(self.model, self.data, self.episode_params)
 
         base = np.asarray(
             self.maze.start_m if start_m is None else start_m, dtype=float
@@ -222,6 +252,8 @@ class MazeTiltCore:
         self.in_exit = False
         self.obs_builder.reset()
         obs = self._observe()
+        if self.randomizer is not None:
+            obs = self._obs_delay.reset(self.episode_params.obs_delay_steps, obs)
         self.needs_reset = False
         return obs, self._info(success=False, off_board=False)
 
@@ -254,6 +286,8 @@ class MazeTiltCore:
 
         prev_path_dist_m = self.path_dist_m
         obs = self._observe()
+        if self.randomizer is not None:
+            obs = self._obs_delay.push(obs)
         off_board = self._ball_off_board()
         success = (not off_board) and self._is_success(entry_speed)
         truncated = self.step_count >= self.episode_config.max_steps and not (
@@ -334,13 +368,22 @@ class MazeTiltCore:
         self.obs_builder = twintilt_core.ObsBuilder(
             make_obs_config(self.env_config, maze.board_size_m), self.distance_map
         )
+        if self.randomizer is not None:
+            self.randomizer.bind(self.model)
         self.needs_reset = True
 
     def _observe(self) -> np.ndarray:
+        """참값(`ball_pos_m`, `path_dist_m`: 보상·성공 판정)과 관측을 나눠 계산한다.
+
+        랜덤화를 켜면 관측에만 카메라 노이즈를 넣는다. 지연은 부르는 쪽(reset·step)이 넣는다.
+        """
         x, y, _ = ball_pos_board_m(self.data)
         self.ball_pos_m = np.array([x, y])
         self.path_dist_m = float(self.distance_map.query(self.ball_pos_m).path_dist_m)
-        return self.obs_builder.build(self.ball_pos_m, self.tilt_rad())
+        seen_pos_m = self.ball_pos_m
+        if self.randomizer is not None:
+            seen_pos_m = self.randomizer.camera(self._noise_rng, self.ball_pos_m)
+        return self.obs_builder.build(seen_pos_m, self.tilt_rad())
 
     def _exit_dist_m(self) -> float:
         """공 중심에서 출구 중심까지 판 좌표계 거리 [m]."""
@@ -393,7 +436,7 @@ class MazeTiltCore:
         return abs(x) > hx + m or abs(y) > hy + m or z < -m
 
     def _info(self, success: bool, off_board: bool) -> dict[str, Any]:
-        return {
+        info = {
             InfoKeys.STEP: self.step_count,
             InfoKeys.MAZE: self.maze.name,
             InfoKeys.BALL_POS_M: self.ball_pos_m.copy(),
@@ -402,6 +445,9 @@ class MazeTiltCore:
             InfoKeys.IS_SUCCESS: success,
             InfoKeys.BALL_OFF_BOARD: off_board,
         }
+        if self.episode_params is not None:
+            info[InfoKeys.RANDOMIZATION] = self.episode_params.to_dict()
+        return info
 
 
 def _as_maze(maze: Maze | str | Path | None) -> Maze:

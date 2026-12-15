@@ -18,6 +18,7 @@ from twintilt.envs import ENV_VERSION
 from twintilt.envs.core import ENV_YAML, REWARD_YAML
 from twintilt.envs.env_multi import MazeTiltMultiEnv
 from twintilt.envs.obs import load_env_config
+from twintilt.envs.randomize import RANDOMIZE_YAML, load_randomize_config
 from twintilt.envs.reward import load_reward_config
 from twintilt.rl.curriculum import (
     CURRICULUM_YAML,
@@ -53,6 +54,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--device", default="cpu", help="cpu 또는 cuda")
     parser.add_argument("--root", default=REPO_ROOT / "runs")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--randomize",
+        nargs="?",
+        const=RANDOMIZE_YAML,
+        default=None,
+        type=Path,
+        metavar="YAML",
+        help="도메인 랜덤화를 켠다 (경로를 안 주면 configs/randomize.yaml). 학습과 평가 환경에 같이 적용하고 "
+        "run_config에 저장한다. 안 주면 꺼짐",
+    )
     return parser.parse_args()
 
 
@@ -63,13 +74,18 @@ def main() -> None:
         config = dataclasses.replace(config, total_steps=args.total_steps)
     env_config = load_env_config(ENV_YAML)
     reward_config = load_reward_config(REWARD_YAML)
+    randomize = (
+        None if args.randomize is None else load_randomize_config(args.randomize)
+    )
     curriculum_config = scheduler = None
     if args.curriculum is None:
         maze = curriculum_maze(args.stage)
         stage = args.stage
 
         def make_env() -> MazeTiltMultiEnv:
-            return MazeTiltMultiEnv(maze, env_config, reward_config)
+            return MazeTiltMultiEnv(
+                maze, env_config, reward_config, randomize=randomize
+            )
 
         make_eval_env = make_env
     else:
@@ -80,12 +96,13 @@ def main() -> None:
 
         def make_env() -> CurriculumMultiEnv:
             return CurriculumMultiEnv(
-                MazeTiltMultiEnv(None, env_config, reward_config), curriculum_config
+                MazeTiltMultiEnv(None, env_config, reward_config, randomize=randomize),
+                curriculum_config,
             )
 
         def make_eval_env() -> CurriculumMultiEnv:
             return CurriculumMultiEnv(
-                MazeTiltMultiEnv(None, env_config, reward_config),
+                MazeTiltMultiEnv(None, env_config, reward_config, randomize=randomize),
                 curriculum_config,
                 last,
                 eval=True,
@@ -101,6 +118,10 @@ def main() -> None:
         "env": env_config,
         "reward": dataclasses.asdict(reward_config),
     }
+    if randomize is not None:
+        run_config["randomize"] = (
+            randomize.to_dict()
+        )  # 평가(history, evaluate.py)가 같은 조건으로 돈다
     if curriculum_config is not None:
         run_config["curriculum"] = curriculum_config.to_dict()
     logger_config = load_logger_config(REPO_ROOT / "configs" / "logger.yaml")

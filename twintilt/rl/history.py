@@ -163,7 +163,7 @@ def run_final_eval(run: Run, episodes: int, seed: int) -> FinalEval | None:
             raise ValueError(f"모르는 algo: {run.algo}")
         result, checkpoint = evaluators[run.algo](
             run, None, env_config, reward_config, episodes, seed, curriculum
-        )
+        )  # 랜덤화는 _eval_*가 run_config에서 읽는다
     elif run.algo == "ppo":
         result, checkpoint = _eval_ppo(
             run, curriculum_maze(run.stage), env_config, reward_config, episodes, seed
@@ -203,7 +203,9 @@ def _eval_ppo(run, maze, env_config, reward_config, episodes, seed, curriculum=N
     if not path.exists():
         return None, ""
     model = PPO.load(path, device="cpu")
-    env = MazeTiltSingleEnv(maze, env_config, reward_config)
+    env = MazeTiltSingleEnv(
+        maze, env_config, reward_config, randomize=run.config.get("randomize")
+    )
     if curriculum is not None:
         from twintilt.rl.curriculum import CurriculumConfig, CurriculumEnv
 
@@ -235,7 +237,9 @@ def _eval_mappo(run, maze, env_config, reward_config, episodes, seed, curriculum
     )
     policy.load_state_dict(data["policy"])
     policy.eval()
-    env = MazeTiltMultiEnv(maze, env_config, reward_config)
+    env = MazeTiltMultiEnv(
+        maze, env_config, reward_config, randomize=run.config.get("randomize")
+    )
     if curriculum is not None:
         from twintilt.rl.curriculum import CurriculumConfig
         from twintilt.rl.mappo.curriculum_env import CurriculumMultiEnv
