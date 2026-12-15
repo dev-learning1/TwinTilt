@@ -27,6 +27,8 @@ EPISODE_KEYS = (
     "friction_slide_scale",
     "friction_roll_scale",
     "obs_delay_steps",
+    "plate_delay_sec",
+    "plate_max_rate_deg_per_sec",
 )
 STEP_KEYS = ("camera_noise_m",)
 
@@ -51,6 +53,8 @@ class RandomizationConfig:
     friction_slide_scale: tuple[float, float] | None = None
     friction_roll_scale: tuple[float, float] | None = None
     obs_delay_steps: tuple[int, int] | None = None
+    plate_delay_sec: tuple[float, float] | None = None
+    plate_max_rate_deg_per_sec: tuple[float, float] | None = None
     camera_noise_m: float | None = None
 
     def __post_init__(self) -> None:
@@ -58,10 +62,17 @@ class RandomizationConfig:
             "ball_mass_scale",
             "friction_slide_scale",
             "friction_roll_scale",
+            "plate_max_rate_deg_per_sec",
         ):
             rng = getattr(self, name)
             if rng is not None and not 0 < rng[0] <= rng[1]:
                 raise ValueError(f"{name}은 0 < 최소 <= 최대여야 합니다: {rng}")
+        if self.plate_delay_sec is not None:
+            lo, hi = self.plate_delay_sec
+            if not 0 <= lo <= hi:
+                raise ValueError(
+                    f"plate_delay_sec는 0 <= 최소 <= 최대여야 합니다: {self.plate_delay_sec}"
+                )
         if self.obs_delay_steps is not None:
             lo, hi = self.obs_delay_steps
             if not 0 <= lo <= hi or int(lo) != lo or int(hi) != hi:
@@ -97,6 +108,8 @@ class RandomizationConfig:
             friction_slide_scale=_pair(values["friction_slide_scale"]),
             friction_roll_scale=_pair(values["friction_roll_scale"]),
             obs_delay_steps=_pair(values["obs_delay_steps"], integer=True),
+            plate_delay_sec=_pair(values["plate_delay_sec"]),
+            plate_max_rate_deg_per_sec=_pair(values["plate_max_rate_deg_per_sec"]),
             camera_noise_m=_opt_float(values["camera_noise_m"]),
         )
 
@@ -127,6 +140,9 @@ class EpisodeParams:
     friction_slide_scale: float = 1.0
     friction_roll_scale: float = 1.0
     obs_delay_steps: int = 0
+    plate_delay_sec: float = 0.0
+    # None이면 제한 없음
+    plate_max_rate_deg_per_sec: float | None = None
 
     def to_dict(self) -> dict[str, float | int]:
         return asdict(self)
@@ -174,11 +190,17 @@ class DomainRandomizer:
         slide = _uniform(rng, c.friction_slide_scale)
         roll = _uniform(rng, c.friction_roll_scale)
         delay = _integers(rng, c.obs_delay_steps)
+        plate_delay = _uniform(rng, c.plate_delay_sec)
+        plate_rate = _uniform(rng, c.plate_max_rate_deg_per_sec)
         return EpisodeParams(
             ball_mass_scale=1.0 if c.ball_mass_scale is None else mass,
             friction_slide_scale=1.0 if c.friction_slide_scale is None else slide,
             friction_roll_scale=1.0 if c.friction_roll_scale is None else roll,
             obs_delay_steps=0 if c.obs_delay_steps is None else delay,
+            plate_delay_sec=0.0 if c.plate_delay_sec is None else plate_delay,
+            plate_max_rate_deg_per_sec=(
+                None if c.plate_max_rate_deg_per_sec is None else plate_rate
+            ),
         )
 
     def apply(
@@ -222,6 +244,68 @@ class ObsDelay:
         """새 관측을 넣고 `delay_steps` 스텝 전 관측을 돌려준다."""
         self._buffer.append(obs.copy())
         return self._buffer[0].copy()
+
+
+class ActuatorResponse:
+    """판 액추에이터의 응답. 목표 기울기를 지연시키고 변화율을 자른 ctrl을 물리 스텝마다 낸다.
+
+    순서는 지연 → 변화율 제한이다 (명령이 늦게 도착하고, 액추에이터가 그 값을 따라간다).
+    변화율 제한은 축(pitch, roll)마다 따로 건다. 지연은 물리 스텝(1 ms) 단위의 ctrl 기록으로 만든다.
+    reset 때는 기록을 수평(0)으로 채운다.
+
+    제어 스텝 동안 목표가 같으므로 `ctrl_block`이 그 구간의 ctrl을 한 번에 계산한다 (물리 스텝마다
+    Python에서 계산하면 학습이 절반 가까이 느려진다).
+    """
+
+    def __init__(self) -> None:
+        self.fast_path = True  # 시험에서 끄면 항상 물리 스텝마다 ctrl을 쓴다
+        self.reset(0, None, 0.001)
+
+    def reset(
+        self, delay_steps: int, max_rate_rad_per_sec: float | None, dt: float
+    ) -> None:
+        self.delay_steps = int(delay_steps)
+        self.max_step_rad = (
+            None if max_rate_rad_per_sec is None else max_rate_rad_per_sec * dt
+        )
+        # 최근 delay_steps개 물리 스텝에 들어온 목표 (오래된 것부터). reset 때 수평(0)
+        self._past = np.zeros((self.delay_steps, 2))
+        self.applied = np.zeros(2)
+
+    def ctrl_block(self, target: np.ndarray, n: int) -> np.ndarray:
+        """목표 `target`(누적 목표 기울기 [rad], 2축)이 그대로인 n개 물리 스텝의 ctrl (n, 2)."""
+        seq = np.concatenate([self._past, np.broadcast_to(target, (n, 2))])
+        delayed = seq[:n]  # k번째 스텝에 도착하는 값 = delay_steps 스텝 전에 낸 목표
+        if self.delay_steps:
+            self._past = seq[n:]
+        if self.max_step_rad is None:
+            out = delayed.copy()
+        else:
+            out = np.empty((n, 2))
+            step = self.max_step_rad
+            for axis in range(2):
+                a = float(self.applied[axis])
+                column = delayed[:, axis].tolist()
+                result = []
+                for d in column:
+                    # 축마다 최대 변화량 안에서 따라간다
+                    a = d if abs(d - a) <= step else a + step if d > a else a - step
+                    result.append(a)
+                out[:, axis] = result
+        self.applied = out[-1].copy()
+        return out
+
+    def command(self, target: np.ndarray) -> np.ndarray:
+        """물리 스텝 하나의 ctrl."""
+        return self.ctrl_block(target, 1)[0]
+
+    def settled(self, target: np.ndarray) -> bool:
+        """지금부터 `target`이 그대로면 ctrl이 더 변하지 않는다 (물리를 한 번에 진행해도 된다)."""
+        return (
+            self.fast_path
+            and bool(np.array_equal(self.applied, target))
+            and bool(np.all(self._past == target))
+        )
 
 
 def _friction_geom_ids(model: mujoco.MjModel) -> np.ndarray:

@@ -14,6 +14,7 @@ Gymnasium·PettingZoo 래퍼(`env_single.py`, `env_multi.py`)는 행동을 4차�
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ from twintilt.envs.obs import load_env_config, make_obs_config
 from twintilt.envs.randomize import (
     TAG_EPISODE,
     TAG_STEP_NOISE,
+    ActuatorResponse,
     DomainRandomizer,
     EpisodeParams,
     ObsDelay,
@@ -196,6 +198,7 @@ class MazeTiltCore:
         self.episode_params: EpisodeParams | None = None
         self._noise_rng: np.random.Generator | None = None
         self._obs_delay = ObsDelay()
+        self._actuator = ActuatorResponse()
         self._set_maze(_as_maze(maze))
 
         self.step_count = 0
@@ -248,6 +251,14 @@ class MazeTiltCore:
         self.step_count = 0
         self.tilt_target_rad = np.zeros(2)
         self.data.ctrl[self._act_ids] = self.tilt_target_rad
+        if self.randomizer is not None:
+            p = self.episode_params
+            rate = p.plate_max_rate_deg_per_sec
+            self._actuator.reset(
+                round(p.plate_delay_sec / self.model.opt.timestep),
+                None if rate is None else math.radians(rate),
+                self.model.opt.timestep,
+            )
         # 출발점이 원 안이어도 밖에 있던 것으로 둔다. 그러면 첫 물리 스텝에서 정지 상태로 들어간 것으로 본다
         self.in_exit = False
         self.obs_builder.reset()
@@ -280,7 +291,8 @@ class MazeTiltCore:
                 self.tilt_target_rad, delta, self.action_config
             )
         )
-        self.data.ctrl[self._act_ids] = self.tilt_target_rad
+        if self.randomizer is None:
+            self.data.ctrl[self._act_ids] = self.tilt_target_rad
         entry_speed = self._simulate_control_step()
         self.step_count += 1
 
@@ -402,12 +414,12 @@ class MazeTiltCore:
         reach = (speed + EXIT_CHECK_SPEED_MARGIN_MPS) * self.control_period_sec
         if not self.in_exit and self._exit_dist_m() - radius > reach:
             # 이번 제어 스텝 안에는 원에 닿을 수 없다
-            mujoco.mj_step(self.model, self.data, nstep=self.n_substeps)
+            self._step_physics(self.n_substeps)
             return None
 
         entry_speed = None
         for _ in range(self.n_substeps):
-            mujoco.mj_step(self.model, self.data)
+            self._step_physics(1)
             inside = self._exit_dist_m() <= radius
             if inside and not self.in_exit:
                 speed = float(np.linalg.norm(self.ball_vel_mps()))
@@ -418,6 +430,26 @@ class MazeTiltCore:
                     entry_speed = speed
             self.in_exit = inside
         return entry_speed
+
+    def _step_physics(self, n: int) -> None:
+        """물리 스텝 n개를 진행한다. 랜덤화를 켜면 물리 스텝마다 판 응답(지연·변화율 제한)을 거친 ctrl을 쓴다.
+
+        지연이 지나고 ctrl이 목표에 닿아 더 변하지 않으면 한 번에 진행한다.
+        """
+        if self.randomizer is None:
+            mujoco.mj_step(self.model, self.data, nstep=n)
+            return
+        actuator, target = self._actuator, self.tilt_target_rad
+        if actuator.settled(target):
+            self.data.ctrl[self._act_ids] = actuator.applied
+            mujoco.mj_step(self.model, self.data, nstep=n)
+            return
+        ctrl = actuator.ctrl_block(target, n)
+        # ctrl이 같은 연속 구간(지연 중, 목표에 닿은 뒤)은 묶어서 진행한다
+        starts = [0, *(np.flatnonzero((ctrl[1:] != ctrl[:-1]).any(axis=1)) + 1), n]
+        for begin, end in itertools.pairwise(starts):
+            self.data.ctrl[self._act_ids] = ctrl[begin]
+            mujoco.mj_step(self.model, self.data, nstep=end - begin)
 
     def _is_success(self, entry_speed: float | None) -> bool:
         """이번 스텝에 공이 출구 원에 들어갔고 그 순간 속도가 상한 이하면 성공 (obs_spec 6절).

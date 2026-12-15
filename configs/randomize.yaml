@@ -10,6 +10,9 @@ episode:
   friction_slide_scale: [0.5, 1.5]
   friction_roll_scale: [0.5, 1.5]
   obs_delay_steps: [0, 1]           # 관측 전체의 지연 [제어 스텝], 정수 균등 (양끝 포함)
+  # 판 응답 (축마다 따로 적용). 12.23 ServoJ 시험에서 실제 지연과 속도를 재서 고친다 (임시값)
+  plate_delay_sec: [0.0, 0.1]               # 목표 기울기가 액추에이터에 도달하기까지의 지연 [s]
+  plate_max_rate_deg_per_sec: [15.0, 20.0]  # 액추에이터 입력의 최대 변화율 [°/s]. 정책의 최대 행동은 20°/s
 
 # 제어 스텝마다 뽑는다
 step:
