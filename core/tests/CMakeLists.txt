@@ -9,6 +9,7 @@ add_executable(twintilt_core_tests
   test_tilt_action.cpp
   test_ik_controller.cpp
   test_safety.cpp
+  test_ball_kalman.cpp
 )
 target_link_libraries(twintilt_core_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
 gtest_discover_tests(twintilt_core_tests)
@@ -17,3 +18,10 @@ gtest_discover_tests(twintilt_core_tests)
 add_executable(twintilt_alloc_tests test_distance_map_alloc.cpp)
 target_link_libraries(twintilt_alloc_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
 gtest_discover_tests(twintilt_alloc_tests)
+
+# OpenCV가 필요한 영상 처리 시험
+if(TWINTILT_BUILD_VISION)
+  add_executable(twintilt_vision_tests test_ball_detector.cpp)
+  target_link_libraries(twintilt_vision_tests PRIVATE twintilt_vision twintilt_warnings GTest::gtest_main)
+  gtest_discover_tests(twintilt_vision_tests)
+endif()
