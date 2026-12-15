@@ -37,6 +37,7 @@ if(TWINTILT_BUILD_VISION)
   find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc)
   add_library(twintilt_vision STATIC
     src/vision/ball_detector.cpp
+    src/vision/ball_tracker.cpp
   )
   target_include_directories(twintilt_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_vision

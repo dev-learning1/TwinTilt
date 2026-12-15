@@ -21,7 +21,7 @@ gtest_discover_tests(twintilt_alloc_tests)
 
 # OpenCV가 필요한 영상 처리 시험
 if(TWINTILT_BUILD_VISION)
-  add_executable(twintilt_vision_tests test_ball_detector.cpp)
+  add_executable(twintilt_vision_tests test_ball_detector.cpp test_ball_tracker.cpp)
   target_link_libraries(twintilt_vision_tests PRIVATE twintilt_vision twintilt_warnings GTest::gtest_main)
   gtest_discover_tests(twintilt_vision_tests)
 endif()
