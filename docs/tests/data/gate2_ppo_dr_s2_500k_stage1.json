@@ -1,0 +1,1224 @@
+{
+ "created": "2026-12-15T20:19:51",
+ "git_rev": "dad2cb4e0a03878f77a4c7e39a9554caf818bfdf",
+ "env_version": 2,
+ "episodes": 100,
+ "seed": 20000,
+ "checkpoint": "step_501760",
+ "randomize": "실행의 학습 조건",
+ "groups": {
+  "ppo/ppo-curriculum-dr": {
+   "1": {
+    "episodes": {
+     "mean": 100.0,
+     "min": 100.0,
+     "max": 100.0,
+     "seeds": [
+      100
+     ]
+    },
+    "success_rate": {
+     "mean": 1.0,
+     "min": 1.0,
+     "max": 1.0,
+     "seeds": [
+      1.0
+     ]
+    },
+    "mean_time_sec": {
+     "mean": 2.086,
+     "min": 2.086,
+     "max": 2.086,
+     "seeds": [
+      2.086
+     ]
+    },
+    "tilt_change_mean_deg": {
+     "mean": 0.9226122938253738,
+     "min": 0.9226122938253738,
+     "max": 0.9226122938253738,
+     "seeds": [
+      0.9226122938253738
+     ]
+    },
+    "mean_reward": {
+     "mean": 102.3941654996832,
+     "min": 102.3941654996832,
+     "max": 102.3941654996832,
+     "seeds": [
+      102.3941654996832
+     ]
+    },
+    "timeouts": {
+     "mean": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "seeds": [
+      0
+     ]
+    },
+    "off_board": {
+     "mean": 0.0,
+     "min": 0.0,
+     "max": 0.0,
+     "seeds": [
+      0
+     ]
+    },
+    "first_entry_success_rate": {
+     "mean": 1.0,
+     "min": 1.0,
+     "max": 1.0,
+     "seeds": [
+      1.0
+     ]
+    },
+    "first_entry_speed_median_mps": {
+     "mean": 0.13948503894022496,
+     "min": 0.13948503894022496,
+     "max": 0.13948503894022496,
+     "seeds": [
+      0.13948503894022496
+     ]
+    },
+    "success_entry_speed_max_mps": {
+     "mean": 0.27555201099279647,
+     "min": 0.27555201099279647,
+     "max": 0.27555201099279647,
+     "seeds": [
+      0.27555201099279647
+     ]
+    }
+   }
+  }
+ },
+ "runs": {
+  "ppo/env-v2/ppo-curriculum-dr_s2": {
+   "algo": "ppo",
+   "exp_id": "ppo-curriculum-dr",
+   "seed": 2,
+   "git_rev": "964f0dcddd84a3710d13fa092a0a67d45ae2b2ef",
+   "stages": {
+    "1": {
+     "stage": 1,
+     "seed": 20000,
+     "success_max_speed_mps": 0.3,
+     "summary": {
+      "episodes": 100,
+      "success_rate": 1.0,
+      "mean_time_sec": 2.086,
+      "tilt_change_mean_deg": 0.9226122938253738,
+      "mean_reward": 102.3941654996832,
+      "timeouts": 0,
+      "off_board": 0,
+      "first_entry_success_rate": 1.0,
+      "first_entry_speed_median_mps": 0.13948503894022496,
+      "success_entry_speed_max_mps": 0.27555201099279647
+     },
+     "episodes": [
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 63,
+       "time_sec": 3.1500000000000004,
+       "reward": 101.95019460533345,
+       "tilt_change_mean_deg": 0.9530466805809885,
+       "entry_speeds_mps": [
+        0.021663968704889243
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 41,
+       "time_sec": 2.0500000000000003,
+       "reward": 102.35983708925447,
+       "tilt_change_mean_deg": 0.9278202650937512,
+       "entry_speeds_mps": [
+        0.08151921858304657
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.58801117605181,
+       "tilt_change_mean_deg": 0.8985797954754889,
+       "entry_speeds_mps": [
+        0.24578708834484922
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.47608101469214,
+       "tilt_change_mean_deg": 0.9198528702886308,
+       "entry_speeds_mps": [
+        0.1227406867067045
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 68,
+       "time_sec": 3.4000000000000004,
+       "reward": 101.86115716943685,
+       "tilt_change_mean_deg": 0.9562454135482199,
+       "entry_speeds_mps": [
+        0.026453247364807943
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 30,
+       "time_sec": 1.5,
+       "reward": 102.5826135410518,
+       "tilt_change_mean_deg": 0.9017586365457964,
+       "entry_speeds_mps": [
+        0.25224532528612176
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.65687440012245,
+       "tilt_change_mean_deg": 0.9046821148920167,
+       "entry_speeds_mps": [
+        0.25122188017433134
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.65673816619756,
+       "tilt_change_mean_deg": 0.9023538655936854,
+       "entry_speeds_mps": [
+        0.23992928445031705
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.62427149189402,
+       "tilt_change_mean_deg": 0.8986473353655305,
+       "entry_speeds_mps": [
+        0.24818713355094663
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.58841507641391,
+       "tilt_change_mean_deg": 0.898186782683667,
+       "entry_speeds_mps": [
+        0.24710433183026087
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.56316006586178,
+       "tilt_change_mean_deg": 0.9185896193088444,
+       "entry_speeds_mps": [
+        0.13698920535867348
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 37,
+       "time_sec": 1.85,
+       "reward": 102.4733158411005,
+       "tilt_change_mean_deg": 0.9195835274393787,
+       "entry_speeds_mps": [
+        0.1342361634903404
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.58939455476603,
+       "tilt_change_mean_deg": 0.9066517163316546,
+       "entry_speeds_mps": [
+        0.23711136137263913
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.53232166384109,
+       "tilt_change_mean_deg": 0.9046401816578713,
+       "entry_speeds_mps": [
+        0.22514876672485776
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.4480246170211,
+       "tilt_change_mean_deg": 0.9230686008916018,
+       "entry_speeds_mps": [
+        0.0818183123900003
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 77,
+       "time_sec": 3.85,
+       "reward": 101.67246870361329,
+       "tilt_change_mean_deg": 0.9635902857479771,
+       "entry_speeds_mps": [
+        0.03772974917534871
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 76,
+       "time_sec": 3.8000000000000003,
+       "reward": 101.67381493840769,
+       "tilt_change_mean_deg": 0.9622092703865345,
+       "entry_speeds_mps": [
+        0.05326193475996548
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.64633522935873,
+       "tilt_change_mean_deg": 0.8981934122890828,
+       "entry_speeds_mps": [
+        0.25998319320561253
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.42500907222957,
+       "tilt_change_mean_deg": 0.9261961500120467,
+       "entry_speeds_mps": [
+        0.09294987813771147
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 41,
+       "time_sec": 2.0500000000000003,
+       "reward": 102.36247724913821,
+       "tilt_change_mean_deg": 0.933303950418927,
+       "entry_speeds_mps": [
+        0.053054562298089844
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.60900501066799,
+       "tilt_change_mean_deg": 0.9094401710171128,
+       "entry_speeds_mps": [
+        0.20431698462487893
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 42,
+       "time_sec": 2.1,
+       "reward": 102.3520340379056,
+       "tilt_change_mean_deg": 0.932643001788647,
+       "entry_speeds_mps": [
+        0.06581828631716073
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.60374513270307,
+       "tilt_change_mean_deg": 0.9066779318474676,
+       "entry_speeds_mps": [
+        0.2353016604992435
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 41,
+       "time_sec": 2.0500000000000003,
+       "reward": 102.39326421270866,
+       "tilt_change_mean_deg": 0.9254108570870363,
+       "entry_speeds_mps": [
+        0.042671627415237334
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.64163111244223,
+       "tilt_change_mean_deg": 0.9083895897890677,
+       "entry_speeds_mps": [
+        0.24478249110420275
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 70,
+       "time_sec": 3.5,
+       "reward": 101.8220717680224,
+       "tilt_change_mean_deg": 0.9572005860823847,
+       "entry_speeds_mps": [
+        0.027662440049431778
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 41,
+       "time_sec": 2.0500000000000003,
+       "reward": 102.38412844321951,
+       "tilt_change_mean_deg": 0.9314997759408019,
+       "entry_speeds_mps": [
+        0.05313694352906365
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.62470059376828,
+       "tilt_change_mean_deg": 0.9095582454126453,
+       "entry_speeds_mps": [
+        0.23785414367382485
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.59578634263632,
+       "tilt_change_mean_deg": 0.9040588670860837,
+       "entry_speeds_mps": [
+        0.24638390567042603
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.4807949481422,
+       "tilt_change_mean_deg": 0.9201161158972431,
+       "entry_speeds_mps": [
+        0.08785863661628504
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 37,
+       "time_sec": 1.85,
+       "reward": 102.49234455639116,
+       "tilt_change_mean_deg": 0.9153863276628124,
+       "entry_speeds_mps": [
+        0.10844086468494615
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.60385767399765,
+       "tilt_change_mean_deg": 0.907109642344431,
+       "entry_speeds_mps": [
+        0.257009120391453
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 58,
+       "time_sec": 2.9000000000000004,
+       "reward": 102.02092590738286,
+       "tilt_change_mean_deg": 0.9487503095900613,
+       "entry_speeds_mps": [
+        0.01707235052048093
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 69,
+       "time_sec": 3.45,
+       "reward": 101.84357963731999,
+       "tilt_change_mean_deg": 0.956654430547038,
+       "entry_speeds_mps": [
+        0.029666648747499642
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 73,
+       "time_sec": 3.6500000000000004,
+       "reward": 101.7580466602414,
+       "tilt_change_mean_deg": 0.9601022157954782,
+       "entry_speeds_mps": [
+        0.033930766065754105
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.59920190705041,
+       "tilt_change_mean_deg": 0.9100913195239877,
+       "entry_speeds_mps": [
+        0.17235275056399163
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 38,
+       "time_sec": 1.9000000000000001,
+       "reward": 102.46602062979139,
+       "tilt_change_mean_deg": 0.919760275328794,
+       "entry_speeds_mps": [
+        0.10189323435313498
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 40,
+       "time_sec": 2.0,
+       "reward": 102.37105321610575,
+       "tilt_change_mean_deg": 0.9256809227537948,
+       "entry_speeds_mps": [
+        0.08769853862699077
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.65241252092555,
+       "tilt_change_mean_deg": 0.9031708505831366,
+       "entry_speeds_mps": [
+        0.2233337001689103
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.58481302310977,
+       "tilt_change_mean_deg": 0.9016711940157057,
+       "entry_speeds_mps": [
+        0.2565448482653829
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.54311479790239,
+       "tilt_change_mean_deg": 0.9065429397065984,
+       "entry_speeds_mps": [
+        0.2088441149187389
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.59370465209207,
+       "tilt_change_mean_deg": 0.9085089623798489,
+       "entry_speeds_mps": [
+        0.21046751103049388
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 75,
+       "time_sec": 3.75,
+       "reward": 101.72166029811153,
+       "tilt_change_mean_deg": 0.9628418769970123,
+       "entry_speeds_mps": [
+        0.03453412009461524
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.50975248850582,
+       "tilt_change_mean_deg": 0.9181682558098255,
+       "entry_speeds_mps": [
+        0.16858539729976
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.61727573888012,
+       "tilt_change_mean_deg": 0.902300793932794,
+       "entry_speeds_mps": [
+        0.24019714097418624
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.63046207183463,
+       "tilt_change_mean_deg": 0.9125605562973617,
+       "entry_speeds_mps": [
+        0.22217942206128105
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.57786684443974,
+       "tilt_change_mean_deg": 0.9072133476783159,
+       "entry_speeds_mps": [
+        0.18015098604187385
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 66,
+       "time_sec": 3.3000000000000003,
+       "reward": 101.86937130937996,
+       "tilt_change_mean_deg": 0.9578775232466472,
+       "entry_speeds_mps": [
+        0.02521843750365071
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 48,
+       "time_sec": 2.4000000000000004,
+       "reward": 102.21538788871567,
+       "tilt_change_mean_deg": 0.9362163653366129,
+       "entry_speeds_mps": [
+        0.0149357857415905
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 61,
+       "time_sec": 3.0500000000000003,
+       "reward": 102.01535803856349,
+       "tilt_change_mean_deg": 0.9527715473687913,
+       "entry_speeds_mps": [
+        0.01978333538779507
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.57059221875194,
+       "tilt_change_mean_deg": 0.9094268357252627,
+       "entry_speeds_mps": [
+        0.21758532249651966
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 37,
+       "time_sec": 1.85,
+       "reward": 102.42685558258259,
+       "tilt_change_mean_deg": 0.9231172425438307,
+       "entry_speeds_mps": [
+        0.12057676705159287
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.58895823039698,
+       "tilt_change_mean_deg": 0.9126471336948752,
+       "entry_speeds_mps": [
+        0.20791909473327433
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 73,
+       "time_sec": 3.6500000000000004,
+       "reward": 101.73863769968958,
+       "tilt_change_mean_deg": 0.9623445024563009,
+       "entry_speeds_mps": [
+        0.03725804673620429
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.50058591203067,
+       "tilt_change_mean_deg": 0.9181113024621208,
+       "entry_speeds_mps": [
+        0.15019073444280123
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 38,
+       "time_sec": 1.9000000000000001,
+       "reward": 102.51404545095842,
+       "tilt_change_mean_deg": 0.9187597103963362,
+       "entry_speeds_mps": [
+        0.11977957913011586
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.60410980506639,
+       "tilt_change_mean_deg": 0.9079444107057708,
+       "entry_speeds_mps": [
+        0.2067599246328167
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.58070177358633,
+       "tilt_change_mean_deg": 0.9113536400435723,
+       "entry_speeds_mps": [
+        0.23217734418749109
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.53176055327766,
+       "tilt_change_mean_deg": 0.9206949079711996,
+       "entry_speeds_mps": [
+        0.15364029942780727
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 69,
+       "time_sec": 3.45,
+       "reward": 101.8222473528428,
+       "tilt_change_mean_deg": 0.9574725448847666,
+       "entry_speeds_mps": [
+        0.028499459501502105
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 42,
+       "time_sec": 2.1,
+       "reward": 102.37647759396214,
+       "tilt_change_mean_deg": 0.9267795162658482,
+       "entry_speeds_mps": [
+        0.05839537255049671
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.56773376769401,
+       "tilt_change_mean_deg": 0.9095230376997906,
+       "entry_speeds_mps": [
+        0.16343253901044374
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.59561559633855,
+       "tilt_change_mean_deg": 0.9069589877099011,
+       "entry_speeds_mps": [
+        0.22044995924829033
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.44501422406402,
+       "tilt_change_mean_deg": 0.9243275170993235,
+       "entry_speeds_mps": [
+        0.08988481493850713
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.56904766211406,
+       "tilt_change_mean_deg": 0.9155387282325922,
+       "entry_speeds_mps": [
+        0.1548667109949292
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.48440123392106,
+       "tilt_change_mean_deg": 0.916064128324862,
+       "entry_speeds_mps": [
+        0.16654057383482956
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.59698237868595,
+       "tilt_change_mean_deg": 0.9076902085411634,
+       "entry_speeds_mps": [
+        0.225609506423371
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.51845793356266,
+       "tilt_change_mean_deg": 0.9183363285692409,
+       "entry_speeds_mps": [
+        0.18337170607650657
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 40,
+       "time_sec": 2.0,
+       "reward": 102.43868713281753,
+       "tilt_change_mean_deg": 0.9231515252646918,
+       "entry_speeds_mps": [
+        0.06507759476269537
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 37,
+       "time_sec": 1.85,
+       "reward": 102.54630736840528,
+       "tilt_change_mean_deg": 0.9184055230918158,
+       "entry_speeds_mps": [
+        0.1577223740524888
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 37,
+       "time_sec": 1.85,
+       "reward": 102.47836138174445,
+       "tilt_change_mean_deg": 0.9168405073045244,
+       "entry_speeds_mps": [
+        0.12702801213618586
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 73,
+       "time_sec": 3.6500000000000004,
+       "reward": 101.77322480273175,
+       "tilt_change_mean_deg": 0.9592249471257637,
+       "entry_speeds_mps": [
+        0.03705593075763314
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 67,
+       "time_sec": 3.35,
+       "reward": 101.85341194028341,
+       "tilt_change_mean_deg": 0.9593350665046426,
+       "entry_speeds_mps": [
+        0.03760778473790786
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 43,
+       "time_sec": 2.15,
+       "reward": 102.37013366820992,
+       "tilt_change_mean_deg": 0.9293396612306076,
+       "entry_speeds_mps": [
+        0.044180028401787155
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 38,
+       "time_sec": 1.9000000000000001,
+       "reward": 102.47822173566476,
+       "tilt_change_mean_deg": 0.9145659192213477,
+       "entry_speeds_mps": [
+        0.09686041696854261
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.52945217523322,
+       "tilt_change_mean_deg": 0.9126832950996737,
+       "entry_speeds_mps": [
+        0.1747261628040489
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 40,
+       "time_sec": 2.0,
+       "reward": 102.43779382891734,
+       "tilt_change_mean_deg": 0.9205726826928341,
+       "entry_speeds_mps": [
+        0.05432555132030692
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 52,
+       "time_sec": 2.6,
+       "reward": 102.14111230351493,
+       "tilt_change_mean_deg": 0.9466326901679969,
+       "entry_speeds_mps": [
+        0.016883520610335136
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 38,
+       "time_sec": 1.9000000000000001,
+       "reward": 102.44652634025319,
+       "tilt_change_mean_deg": 0.924719662052132,
+       "entry_speeds_mps": [
+        0.11222985111260989
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 56,
+       "time_sec": 2.8000000000000003,
+       "reward": 102.08906739115264,
+       "tilt_change_mean_deg": 0.9456277902985616,
+       "entry_speeds_mps": [
+        0.015166696975689925
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.54842087525888,
+       "tilt_change_mean_deg": 0.9136985304236204,
+       "entry_speeds_mps": [
+        0.1435459474607564
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 38,
+       "time_sec": 1.9000000000000001,
+       "reward": 102.4481051663229,
+       "tilt_change_mean_deg": 0.923413058415775,
+       "entry_speeds_mps": [
+        0.09640579318462489
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.42622407777898,
+       "tilt_change_mean_deg": 0.9270134162071733,
+       "entry_speeds_mps": [
+        0.09830027168154547
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 35,
+       "time_sec": 1.75,
+       "reward": 102.50004519796504,
+       "tilt_change_mean_deg": 0.9210461379496054,
+       "entry_speeds_mps": [
+        0.16835148239378706
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 75,
+       "time_sec": 3.75,
+       "reward": 101.67354058820133,
+       "tilt_change_mean_deg": 0.9641190310469953,
+       "entry_speeds_mps": [
+        0.042022214007370405
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 40,
+       "time_sec": 2.0,
+       "reward": 102.39857708999634,
+       "tilt_change_mean_deg": 0.9266940795781562,
+       "entry_speeds_mps": [
+        0.07987467425867668
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 33,
+       "time_sec": 1.6500000000000001,
+       "reward": 102.59144665612133,
+       "tilt_change_mean_deg": 0.9065949910406665,
+       "entry_speeds_mps": [
+        0.2263861207106363
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.4846707718184,
+       "tilt_change_mean_deg": 0.9148582128246386,
+       "entry_speeds_mps": [
+        0.1784171510202543
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 42,
+       "time_sec": 2.1,
+       "reward": 102.34507312923735,
+       "tilt_change_mean_deg": 0.931695954164267,
+       "entry_speeds_mps": [
+        0.021610484895930662
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.49554335937431,
+       "tilt_change_mean_deg": 0.9175384076956754,
+       "entry_speeds_mps": [
+        0.1419808725217764
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.51130329319447,
+       "tilt_change_mean_deg": 0.9159891879722841,
+       "entry_speeds_mps": [
+        0.11303354464738141
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 36,
+       "time_sec": 1.8,
+       "reward": 102.53542807208528,
+       "tilt_change_mean_deg": 0.9150830013242283,
+       "entry_speeds_mps": [
+        0.14630642117942985
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 32,
+       "time_sec": 1.6,
+       "reward": 102.64338547638918,
+       "tilt_change_mean_deg": 0.9017856853061882,
+       "entry_speeds_mps": [
+        0.25515144371890636
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.61792854414682,
+       "tilt_change_mean_deg": 0.9021546574701567,
+       "entry_speeds_mps": [
+        0.2488120575977212
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.6246935849659,
+       "tilt_change_mean_deg": 0.9098720592779647,
+       "entry_speeds_mps": [
+        0.24676141885063843
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 39,
+       "time_sec": 1.9500000000000002,
+       "reward": 102.45666580859815,
+       "tilt_change_mean_deg": 0.9184327148048086,
+       "entry_speeds_mps": [
+        0.10072035418880645
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 69,
+       "time_sec": 3.45,
+       "reward": 101.8220668841948,
+       "tilt_change_mean_deg": 0.9564888584878061,
+       "entry_speeds_mps": [
+        0.02669870642525222
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.55031678143501,
+       "tilt_change_mean_deg": 0.9121877740571136,
+       "entry_speeds_mps": [
+        0.1929993466803697
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 31,
+       "time_sec": 1.55,
+       "reward": 102.62051195712871,
+       "tilt_change_mean_deg": 0.8955030180165706,
+       "entry_speeds_mps": [
+        0.27555201099279647
+       ]
+      },
+      {
+       "maze": "curriculum_1_empty",
+       "end": "success",
+       "steps": 34,
+       "time_sec": 1.7000000000000002,
+       "reward": 102.58419048690672,
+       "tilt_change_mean_deg": 0.9132953796930985,
+       "entry_speeds_mps": [
+        0.20414214425946456
+       ]
+      }
+     ]
+    }
+   }
+  }
+ }
+}
