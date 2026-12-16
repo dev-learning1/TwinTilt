@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
+#include <yaml-cpp/yaml.h>
 
 #include <Eigen/Geometry>
 #include <cmath>
+#include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
@@ -28,10 +30,11 @@ BoardPose Truth(double pitch_deg, double roll_deg) {
   return pose;
 }
 
-cv::Point2f Project(const BoardPose& pose, const Eigen::Vector3d& board) {
+cv::Point2f Project(const BoardPose& pose, const Eigen::Vector3d& board,
+                    const CameraIntrinsics& camera = kCamera) {
   const Eigen::Vector3d p = pose.rotation * board + pose.translation_m;
-  return {static_cast<float>(kCamera.fx * p.x() / p.z() + kCamera.cx),
-          static_cast<float>(kCamera.fy * p.y() / p.z() + kCamera.cy)};
+  return {static_cast<float>(camera.fx * p.x() / p.z() + camera.cx),
+          static_cast<float>(camera.fy * p.y() / p.z() + camera.cy)};
 }
 
 // 흰 여백 5 mm가 있는 마커를 정답 자세로 투영해 그린다. ids에 있는 마커만 그린다
@@ -60,13 +63,14 @@ cv::Mat Render(const BoardPoseConfig& config, const BoardPose& pose, const std::
 }
 
 // 정답 자세로 그린 공 중심 픽셀을 구한 자세의 PinholeBoardProjection으로 되돌린 최대 오차 [m]
-double BallPlaneErrorM(const BoardPose& got, const BoardPose& truth) {
-  PinholeBoardProjection projection(kCamera, 0.020);
+double BallPlaneErrorM(const BoardPose& got, const BoardPose& truth,
+                       const CameraIntrinsics& camera = kCamera) {
+  PinholeBoardProjection projection(camera, 0.020);
   EXPECT_TRUE(projection.SetPose(got));
   double worst = 0.0;
   for (double x : {-0.13, 0.0, 0.13}) {
     for (double y : {-0.13, 0.0, 0.13}) {
-      const cv::Point2f px = Project(truth, Eigen::Vector3d(x, y, 0.020));
+      const cv::Point2f px = Project(truth, Eigen::Vector3d(x, y, 0.020), camera);
       const auto board = projection.PixelToBoard({px.x, px.y});
       EXPECT_TRUE(board.has_value());
       if (board) worst = std::max(worst, (*board - Eigen::Vector2d(x, y)).norm());
@@ -91,6 +95,42 @@ TEST(BoardPose, RecoversTiltedPose) {
       worst_angle = std::max(worst_angle, std::abs(angle));
       worst_ball = std::max(worst_ball, BallPlaneErrorM(got->pose, truth));
     }
+  }
+  RecordProperty("worst_angle_deg", std::to_string(worst_angle / DegToRad(1.0)));
+  RecordProperty("worst_ball_mm", std::to_string(worst_ball * 1000.0));
+  EXPECT_LT(worst_angle, DegToRad(1.0));
+  EXPECT_LT(worst_ball, 0.002);
+}
+
+// MuJoCo 천장 카메라 영상과 정답 자세 (tests/data/make_board_pose_data.py)
+TEST(BoardPose, RecoversPoseFromMujocoRender) {
+  const std::string dir = TWINTILT_BOARD_POSE_DATA_DIR;
+  const YAML::Node truth_file = YAML::LoadFile(dir + "/truth.yaml");
+  const YAML::Node k = truth_file["camera"];
+  const CameraIntrinsics camera{
+      k["fx"].as<double>(), k["fy"].as<double>(), k["cx"].as<double>(), k["cy"].as<double>(), {}};
+  BoardPoseEstimator estimator(LoadBoardPoseConfig(dir + "/board_markers.yaml"), camera);
+  ASSERT_GT(truth_file["cases"].size(), 0U);
+  double worst_angle = 0.0, worst_ball = 0.0;
+  for (const auto& node : truth_file["cases"]) {
+    const auto name = node["image"].as<std::string>();
+    const auto r = node["rotation"].as<std::vector<double>>();
+    const auto t = node["translation_m"].as<std::vector<double>>();
+    ASSERT_EQ(r.size(), 9U);
+    ASSERT_EQ(t.size(), 3U);
+    BoardPose truth;
+    truth.rotation = Eigen::Map<const Eigen::Matrix<double, 3, 3, Eigen::RowMajor>>(r.data());
+    truth.translation_m = Eigen::Vector3d(t[0], t[1], t[2]);
+
+    const cv::Mat image = cv::imread(dir + "/" + name, cv::IMREAD_GRAYSCALE);
+    ASSERT_FALSE(image.empty()) << name;
+    estimator.Reset();
+    const auto got = estimator.Update(0.0, image);
+    ASSERT_TRUE(got.has_value()) << name;
+    EXPECT_EQ(got->marker_count, 4) << name;
+    const double angle = Eigen::AngleAxisd(got->pose.rotation * truth.rotation.transpose()).angle();
+    worst_angle = std::max(worst_angle, std::abs(angle));
+    worst_ball = std::max(worst_ball, BallPlaneErrorM(got->pose, truth, camera));
   }
   RecordProperty("worst_angle_deg", std::to_string(worst_angle / DegToRad(1.0)));
   RecordProperty("worst_ball_mm", std::to_string(worst_ball * 1000.0));
