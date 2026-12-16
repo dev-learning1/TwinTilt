@@ -46,3 +46,13 @@ if(TWINTILT_BUILD_BOARD_POSE)
             TWINTILT_BOARD_POSE_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/board_pose")
   gtest_discover_tests(twintilt_board_pose_tests)
 endif()
+
+# ONNX 정책 실행 시험 (ONNX Runtime 필요)
+if(TWINTILT_BUILD_POLICY)
+  add_executable(twintilt_policy_tests test_onnx_policy.cpp)
+  target_link_libraries(twintilt_policy_tests
+    PRIVATE twintilt_policy twintilt_warnings GTest::gtest_main)
+  target_compile_definitions(twintilt_policy_tests
+    PRIVATE TWINTILT_POLICY_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/policy")
+  gtest_discover_tests(twintilt_policy_tests)
+endif()

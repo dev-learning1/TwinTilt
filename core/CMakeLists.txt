@@ -70,6 +70,48 @@ if(TWINTILT_BUILD_BOARD_POSE)
   )
 endif()
 
+# ONNX 정책 실행 (기능 18, run_real). ONNX Runtime C++ 배포판이 필요하다: 공식 빌드
+# (github.com/microsoft/onnxruntime/releases, onnxruntime-linux-x64-<버전>.tgz)를 받아 풀고
+# -DONNXRUNTIME_DIR=<폴더>로 넘긴다. 주지 않으면 리포의 third_party/onnxruntime-*를 찾는다.
+# (배포판에 든 onnxruntimeConfig.cmake는 lib64 경로를 가리켜 맞지 않으므로 직접 찾는다)
+set(ONNXRUNTIME_DIR "" CACHE PATH "ONNX Runtime C++ 배포판 폴더 (include/, lib/)")
+if(NOT ONNXRUNTIME_DIR)
+  file(GLOB _ort_dirs "${PROJECT_SOURCE_DIR}/third_party/onnxruntime-*")
+  if(_ort_dirs)
+    list(SORT _ort_dirs)
+    list(GET _ort_dirs -1 _ort_dir)
+    set(ONNXRUNTIME_DIR "${_ort_dir}" CACHE PATH "ONNX Runtime C++ 배포판 폴더 (include/, lib/)" FORCE)
+  endif()
+endif()
+find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+  PATHS "${ONNXRUNTIME_DIR}/include" NO_DEFAULT_PATH)
+find_library(ONNXRUNTIME_LIBRARY onnxruntime PATHS "${ONNXRUNTIME_DIR}/lib" NO_DEFAULT_PATH)
+if(ONNXRUNTIME_INCLUDE_DIR AND ONNXRUNTIME_LIBRARY)
+  set(_policy_default ON)
+else()
+  set(_policy_default OFF)
+endif()
+option(TWINTILT_BUILD_POLICY "ONNX 정책 실행 라이브러리 twintilt_policy 빌드" ${_policy_default})
+if(NOT TWINTILT_BUILD_POLICY)
+  message(STATUS "twintilt_policy를 빌드하지 않습니다 (ONNX Runtime 필요: -DONNXRUNTIME_DIR=<경로>)")
+endif()
+if(TWINTILT_BUILD_POLICY)
+  if(NOT ONNXRUNTIME_INCLUDE_DIR OR NOT ONNXRUNTIME_LIBRARY)
+    message(FATAL_ERROR "ONNX Runtime을 찾지 못했습니다: ONNXRUNTIME_DIR=${ONNXRUNTIME_DIR}")
+  endif()
+  message(STATUS "ONNX Runtime: ${ONNXRUNTIME_LIBRARY}")
+  add_library(twintilt_onnxruntime SHARED IMPORTED)
+  set_target_properties(twintilt_onnxruntime PROPERTIES
+    IMPORTED_LOCATION "${ONNXRUNTIME_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ONNXRUNTIME_INCLUDE_DIR}")
+  add_library(twintilt_policy STATIC src/policy/onnx_policy.cpp)
+  target_include_directories(twintilt_policy PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(twintilt_policy
+    PUBLIC twintilt_core_cpp
+    PRIVATE twintilt_onnxruntime twintilt_warnings
+  )
+endif()
+
 if(TWINTILT_BUILD_PYTHON)
   # Python 3.10 고정 (ROS 2 Humble과 같은 버전). venv를 활성화했으면 venv의 Python을 먼저 찾는다
   set(PYBIND11_FINDPYTHON ON)

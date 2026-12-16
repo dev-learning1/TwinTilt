@@ -120,10 +120,14 @@ sudo apt install -y cmake g++ libeigen3-dev libgtest-dev libopencv-dev libopencv
 
 # Python 3.10 venv + 설치 (C++ 확장 twintilt_core, 개발 도구 포함). C++을 고치면 다시 실행
 python3.10 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"            # PPO 학습은 ".[dev,sb3]", ONNX 내보내기는 ".[dev,export]"
 python -m pytest -q tests
 
-# C++ 빌드·시험 (venv 활성화 상태에서. 실제 로봇용 외부 SDK 경로는 나중에 CMake 변수로: -DONNXRUNTIME_DIR=<경로>)
+# ONNX 정책 실행(twintilt_policy)용 ONNX Runtime C++ 배포판. 없으면 이 라이브러리만 빼고 빌드한다
+# (third_party/onnxruntime-*는 자동으로 찾는다. 다른 곳에 두면 cmake에 -DONNXRUNTIME_DIR=<경로>)
+mkdir -p third_party && curl -sSL https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-linux-x64-1.23.2.tgz | tar xz -C third_party
+
+# C++ 빌드·시험 (venv 활성화 상태에서)
 cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build
@@ -136,7 +140,8 @@ tensorboard --logdir runs
 
 # 평가 (100회 자동 측정) · 정책 내보내기
 python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum   # 1~4단계 × 100회, 시드 묶은 표 (--out 결과.json)
-python scripts/export_onnx.py --checkpoint <경로> --out <경로>.onnx
+python scripts/export_onnx.py runs/ppo/env-v2/<실험ID>_s0   # best → checkpoints/best.onnx (--checkpoint last, --out 경로)
+python scripts/evaluate.py --onnx runs/ppo/env-v2/<실험ID>_s0/checkpoints/best.onnx   # 내보낸 파일을 시뮬레이션에서 평가
 
 # FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
 sudo apt install -y ros-humble-hardware-interface
