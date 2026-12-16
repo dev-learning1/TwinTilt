@@ -116,7 +116,7 @@ TwinTilt/
 
 ```bash
 # C++ 빌드 의존성 (pybind11은 apt가 아니라 venv에 설치된다)
-sudo apt install -y cmake g++ libeigen3-dev libgtest-dev
+sudo apt install -y cmake g++ libeigen3-dev libgtest-dev libopencv-contrib-dev libyaml-cpp-dev
 
 # Python 3.10 venv + 설치 (C++ 확장 twintilt_core, 개발 도구 포함). C++을 고치면 다시 실행
 python3.10 -m venv .venv && source .venv/bin/activate

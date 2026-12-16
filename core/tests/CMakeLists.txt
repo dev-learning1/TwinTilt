@@ -33,3 +33,13 @@ if(TWINTILT_BUILD_VISION)
     PRIVATE twintilt_vision opencv_calib3d twintilt_warnings GTest::gtest_main)
   gtest_discover_tests(twintilt_vision_tests)
 endif()
+
+# ArUco 판 자세 시험
+if(TWINTILT_BUILD_BOARD_POSE)
+  add_executable(twintilt_board_pose_tests test_board_pose.cpp)
+  target_link_libraries(twintilt_board_pose_tests
+    PRIVATE twintilt_board_pose opencv_imgproc twintilt_warnings GTest::gtest_main)
+  target_compile_definitions(twintilt_board_pose_tests
+    PRIVATE TWINTILT_BOARD_MARKERS_YAML="${PROJECT_SOURCE_DIR}/configs/board_markers.yaml")
+  gtest_discover_tests(twintilt_board_pose_tests)
+endif()
