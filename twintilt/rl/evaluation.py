@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
@@ -293,21 +294,26 @@ def evaluate_run(
     seed: int = SEED,
     checkpoint: str = "best",
     randomize: RandomizationConfig | Mapping[str, Any] | None | str = RUN_RANDOMIZE,
+    onnx: str | Path | None = None,
 ) -> dict[int, StageResult]:
     """실행 폴더의 체크포인트를 그 실행의 환경·보상 설정으로 단계마다 평가한다.
 
     randomize: 기본은 그 실행이 학습한 랜덤화 조건(run_config)을 그대로 쓴다. 설정을 주면 그 조건으로,
         None을 주면 끄고 평가한다 (학습 끔/켬 × 평가 끔/켬 비교용).
+    onnx: 체크포인트 대신 이 ONNX 정책(scripts/export_onnx.py)을 그 실행의 환경 설정으로 평가한다.
+        실제 로봇에 넣을 파일이 시뮬레이션에서 원래 정책처럼 동작하는지 확인하는 용도다.
+        PPO·MAPPO 모두 단일 환경으로 평가한다 (같은 seed면 두 환경의 조건이 같다).
 
     Raises:
         ValueError: 실행의 ENV_VERSION이 지금 코드와 다를 때 (다른 환경 조건의 정책이다).
-        FileNotFoundError: 체크포인트가 없을 때.
+            ONNX의 ENV_VERSION·알고리즘·랜덤화 설정이 실행과 다를 때.
+        FileNotFoundError: 체크포인트(또는 ONNX 파일)가 없을 때.
     """
     if run.env_version != ENV_VERSION:
         raise ValueError(
             f"{run.run_id}: ENV_VERSION이 다릅니다 (실행 {run.env_version}, 지금 {ENV_VERSION})"
         )
-    path = checkpoint_path(run, checkpoint)
+    path = checkpoint_path(run, checkpoint) if onnx is None else Path(onnx)
     if not path.exists():
         raise FileNotFoundError(f"체크포인트가 없습니다: {path}")
     env_config = run.config["env"]
@@ -320,7 +326,12 @@ def evaluate_run(
         if curriculum is not None
         else RandomMazeConfig()
     )
-    if run.algo == "ppo":
+    if onnx is not None:
+        from twintilt.rl.export import OnnxPredictor, check_onnx_for_run
+
+        policy, evaluate = OnnxPredictor(path), evaluate_single
+        check_onnx_for_run(policy.metadata, run)
+    elif run.algo == "ppo":
         from stable_baselines3 import PPO
 
         policy, evaluate = PPO.load(path, device="cpu"), evaluate_single

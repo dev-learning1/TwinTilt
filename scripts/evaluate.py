@@ -9,6 +9,11 @@ PPO·MAPPO 실행 폴더를 받아 1~4단계(벽 없는 판, L자, 실제 미로
     python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum          # runs/에서 찾기
     python scripts/evaluate.py runs/ppo/env-v2/ppo-curriculum_s0 --stages 1 3
     python scripts/evaluate.py --exp ppo-curriculum --out docs/tests/data/G-1_result.json
+    python scripts/evaluate.py --onnx runs/ppo/env-v2/ppo-curriculum-dr_s0/checkpoints/best.onnx
+
+--onnx는 체크포인트 대신 내보낸 ONNX 파일(scripts/export_onnx.py)을 평가한다. 실제 로봇에 넣을 바로 그
+파일을 확인하는 용도다. 환경 설정은 그 정책의 실행 폴더에서 읽는다: 실행 폴더를 주지 않으면 ONNX
+메타데이터의 실행 ID로 --root 아래에서 찾는다. ENV_VERSION·알고리즘·랜덤화 설정이 실행과 다르면 거부한다.
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from twintilt.rl.evaluation import (
     aggregate,
     evaluate_run,
 )
+from twintilt.rl.export import META_PREFIX, read_metadata
 from twintilt.rl.history import Run, find_runs, load_run
 from twintilt.rl.logger import git_revision
 from twintilt.sim.maze_model import REPO_ROOT
@@ -61,6 +67,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--checkpoint", default="best", help="확장자 뺀 이름: best, last, step_<N>"
     )
+    parser.add_argument(
+        "--onnx",
+        type=Path,
+        help="체크포인트 대신 이 ONNX 정책을 평가한다 (실행 폴더는 하나만, 없으면 메타데이터로 찾음)",
+    )
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -81,7 +92,12 @@ def parse_args() -> argparse.Namespace:
         "--out", type=Path, help="결과 json (에피소드별 기록 포함). 없으면 표만 출력"
     )
     args = parser.parse_args()
-    if not args.runs and not args.exp:
+    if args.onnx is not None:
+        if not args.onnx.exists():
+            parser.error(f"ONNX 파일이 없습니다: {args.onnx}")
+        if args.exp or len(args.runs) > 1:
+            parser.error("--onnx에는 실행 폴더를 하나만 줄 수 있습니다 (--exp 없이)")
+    elif not args.runs and not args.exp:
         parser.error("실행 폴더나 --exp를 주세요")
     unknown = set(args.stages) - set(STAGES)
     if unknown:
@@ -89,7 +105,22 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def onnx_run(args: argparse.Namespace) -> Run:
+    """--onnx 정책의 실행 폴더: 준 폴더, 없으면 메타데이터의 실행 ID로 --root 아래에서."""
+    if args.runs:
+        return load_run(args.runs[0])
+    run_id = read_metadata(args.onnx).get(f"{META_PREFIX}run_id")
+    if run_id is None:
+        sys.exit(f"{args.onnx}에 실행 ID가 없습니다. 실행 폴더를 같이 주세요")
+    path = args.root / run_id
+    if not path.is_dir():
+        sys.exit(f"ONNX의 실행 폴더가 없습니다: {path}. 실행 폴더를 같이 주세요")
+    return load_run(path)
+
+
 def select_runs(args: argparse.Namespace) -> list[Run]:
+    if args.onnx is not None:
+        return [onnx_run(args)]
     runs = [load_run(path) for path in args.runs]
     if args.exp:
         found = [
@@ -122,7 +153,7 @@ def _evaluate(path: Path, stage: int, args: argparse.Namespace) -> StageResult:
     else:
         randomize = RUN_RANDOMIZE  # 실행이 학습한 조건
     return evaluate_run(
-        run, [stage], args.episodes, args.seed, args.checkpoint, randomize
+        run, [stage], args.episodes, args.seed, args.checkpoint, randomize, args.onnx
     )[stage]
 
 
@@ -192,12 +223,20 @@ def randomize_label(args: argparse.Namespace) -> str:
     return "실행의 학습 조건"
 
 
+def policy_label(args: argparse.Namespace) -> str:
+    return (
+        f"ONNX {args.onnx}"
+        if args.onnx is not None
+        else f"체크포인트 {args.checkpoint}"
+    )
+
+
 def main() -> None:
     args = parse_args()
     runs = select_runs(args)
     print(
         f"{len(runs)}개 실행 × {len(args.stages)}단계 × {args.episodes}회, "
-        f"seed {args.seed}, 체크포인트 {args.checkpoint}, 랜덤화 {randomize_label(args)}",
+        f"seed {args.seed}, {policy_label(args)}, 랜덤화 {randomize_label(args)}",
         file=sys.stderr,
     )
     results = run_all(runs, args)
@@ -224,7 +263,7 @@ def main() -> None:
             "env_version": ENV_VERSION,
             "episodes": args.episodes,
             "seed": args.seed,
-            "checkpoint": args.checkpoint,
+            "checkpoint": str(args.onnx) if args.onnx is not None else args.checkpoint,
             "randomize": randomize_label(args),
             "groups": {
                 name: {str(stage): stat for stage, stat in stages.items()}

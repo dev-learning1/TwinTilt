@@ -141,6 +141,7 @@ tensorboard --logdir runs
 # 평가 (100회 자동 측정) · 정책 내보내기
 python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum   # 1~4단계 × 100회, 시드 묶은 표 (--out 결과.json)
 python scripts/export_onnx.py runs/ppo/env-v2/<실험ID>_s0   # best → checkpoints/best.onnx (--checkpoint last, --out 경로)
+python scripts/evaluate.py --onnx runs/ppo/env-v2/<실험ID>_s0/checkpoints/best.onnx   # 내보낸 파일을 시뮬레이션에서 평가
 
 # FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
 sudo apt install -y ros-humble-hardware-interface

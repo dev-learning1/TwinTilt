@@ -156,6 +156,59 @@ def read_metadata(path: str | Path) -> dict[str, str]:
     return {p.key: p.value for p in model.metadata_props}
 
 
+class OnnxPredictor:
+    """ONNX 정책을 SB3 모델처럼 ``predict(obs, deterministic=True)``로 쓴다 (자동 평가용).
+
+    PPO·MAPPO 어느 쪽에서 내보냈든 관측 11 → 행동 4라 단일 환경으로 평가한다. 행동은 항상
+    결정적이다 (deterministic은 Predictor 형식을 맞추려고 받기만 한다).
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = (
+            1  # 평가는 프로세스마다 한 코어 (scripts/evaluate.py)
+        )
+        options.inter_op_num_threads = 1
+        self.path = Path(path)
+        self.session = ort.InferenceSession(
+            str(path), options, providers=["CPUExecutionProvider"]
+        )
+        self.metadata: dict[str, str] = dict(
+            self.session.get_modelmeta().custom_metadata_map
+        )
+
+    def predict(
+        self, observation: np.ndarray, deterministic: bool = True
+    ) -> tuple[np.ndarray, None]:
+        obs = np.asarray(observation, dtype=np.float32)
+        batch = obs.reshape(1, -1) if obs.ndim == 1 else obs
+        action = self.session.run([OUTPUT_NAME], {INPUT_NAME: batch})[0]
+        return (action[0] if obs.ndim == 1 else action), None
+
+
+def check_onnx_for_run(metadata: dict[str, str], run) -> None:
+    """ONNX 정책이 그 실행에서 나온 것과 같은 조건인지 확인한다 (평가 환경은 실행 설정을 쓴다).
+
+    Raises:
+        ValueError: ENV_VERSION, 알고리즘, 학습 랜덤화 설정 중 하나라도 다를 때.
+    """
+    version = metadata.get(f"{META_PREFIX}env_version")
+    if version != str(ENV_VERSION):
+        raise ValueError(
+            f"ONNX의 ENV_VERSION이 다릅니다: ONNX {version}, 지금 {ENV_VERSION}"
+        )
+    algo = metadata.get(f"{META_PREFIX}algo")
+    if algo != run.algo:
+        raise ValueError(
+            f"ONNX 알고리즘({algo})이 실행({run.run_id}, {run.algo})과 다릅니다"
+        )
+    randomize = json.loads(metadata.get(f"{META_PREFIX}randomize", "null"))
+    if randomize != run.randomize:
+        raise ValueError(f"ONNX의 랜덤화 설정이 실행({run.run_id})과 다릅니다")
+
+
 def onnx_actions(path: str | Path, obs: np.ndarray) -> np.ndarray:
     """ONNX Runtime으로 행동 (B, 4)를 구한다."""
     import onnxruntime as ort

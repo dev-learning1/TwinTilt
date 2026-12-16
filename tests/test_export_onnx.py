@@ -5,11 +5,14 @@ CONVENTIONS.md 1.4절: 같은 입력에서 ONNX 정책 출력과 PyTorch 정책 
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import shutil
 
 import numpy as np
 import pytest
 import torch
+import yaml
 
 pytest.importorskip("onnxruntime")
 pytest.importorskip("onnxscript")
@@ -17,18 +20,23 @@ pytest.importorskip("onnxscript")
 from twintilt.envs import ENV_VERSION
 from twintilt.envs.env_multi import AGENTS
 from twintilt.envs.env_single import ACTION_DIM, OBS_DIM, MazeTiltSingleEnv
+from twintilt.envs.randomize import load_randomize_config
+from twintilt.rl.evaluation import evaluate_run
 from twintilt.rl.export import (
     META_PREFIX,
+    OnnxPredictor,
     check_parity,
     export_onnx,
     load_policy,
     onnx_actions,
     read_metadata,
 )
+from twintilt.rl.history import Run, load_run
 from twintilt.rl.mappo.policy import MultiAgentPolicy
 from twintilt.sim.maze_gen import curriculum_maze
 
-RANDOMIZE = {"step": {"camera_noise_m": 0.002}, "episode": {"obs_delay_steps": [0, 1]}}
+# 학습 때 켠 랜덤화 설정 (run_config·체크포인트 메타데이터 형식)
+RANDOMIZE = load_randomize_config().to_dict()
 
 
 def random_obs(n: int = 500, seed: int = 0) -> np.ndarray:
@@ -208,3 +216,109 @@ def test_cpp_policy_fixture_is_current():
         rows[:, OBS_DIM:],
         atol=1e-5,
     )
+
+
+# ── 내보낸 ONNX를 실행 설정으로 평가 (evaluate_run(onnx=...)) ─────────────
+
+
+def make_run(root, algo: str, randomize) -> Run:
+    """짧은 에피소드(30스텝) 실행 폴더."""
+    from twintilt.envs.obs import load_env_config
+    from twintilt.envs.reward import RewardConfig
+    from twintilt.sim.maze_model import REPO_ROOT
+
+    env = load_env_config(REPO_ROOT / "configs" / "env.yaml")
+    env["episode"] = {**env["episode"], "max_steps": 30}
+    config = {
+        "algo": algo,
+        "exp_id": "x",
+        "seed": 0,
+        "env_version": ENV_VERSION,
+        "env": env,
+        "reward": dataclasses.asdict(RewardConfig()),
+        "randomize": randomize,
+    }
+    path = root / algo / f"env-v{ENV_VERSION}" / "x_s0"
+    (path / "checkpoints").mkdir(parents=True)
+    (path / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    return load_run(path)
+
+
+def assert_same_episodes(a, b, reward: bool = True):
+    """정책 행동으로 정해지는 지표가 같다. MAPPO 기록의 보상은 첫 팔의 보상이라 단일 환경과 다르다.
+
+    ONNX와 PyTorch 행동은 float 반올림만큼(1e-7) 다르고, 공이 벽에 부딪히며 이 차이가 커진다
+    (30스텝에서 1e-4 수준). 끝난 방식·스텝 수는 같아야 하고 연속값은 1%까지 허용한다.
+    """
+    for stage in a:
+        for x, y in zip(a[stage].records, b[stage].records, strict=True):
+            assert (x.maze, x.end, x.steps, x.time_sec) == (
+                y.maze,
+                y.end,
+                y.steps,
+                y.time_sec,
+            )
+            assert x.tilt_change_mean_deg == pytest.approx(
+                y.tilt_change_mean_deg, rel=1e-2
+            )
+            assert x.entry_speeds_mps == pytest.approx(y.entry_speeds_mps, rel=1e-2)
+            if reward:
+                assert x.reward == pytest.approx(y.reward, rel=1e-2)
+
+
+def test_evaluate_ppo_onnx_same_as_checkpoint(ppo_checkpoint, tmp_path):
+    path, _ = ppo_checkpoint
+    run = make_run(tmp_path, "ppo", RANDOMIZE)
+    for suffix in (".zip", ".json"):
+        shutil.copy(
+            path.with_suffix(suffix), run.path / "checkpoints" / f"best{suffix}"
+        )
+    onnx = export_onnx(
+        load_policy(run.path / "checkpoints" / "best.zip"), tmp_path / "p.onnx"
+    )
+    kwargs = {"stages": (1, 3), "episodes": 3, "seed": 7}
+    assert_same_episodes(
+        evaluate_run(run, **kwargs), evaluate_run(run, **kwargs, onnx=onnx)
+    )
+
+
+def test_evaluate_mappo_onnx_same_as_checkpoint(tmp_path):
+    """MAPPO 체크포인트는 멀티 환경, ONNX는 단일 환경으로 평가하지만 결과가 같다."""
+    run = make_run(tmp_path, "mappo", None)
+    save_mappo(run.path / "checkpoints" / "best.pt", share_actor=False)
+    onnx = export_onnx(
+        load_policy(run.path / "checkpoints" / "best.pt"), tmp_path / "m.onnx"
+    )
+    kwargs = {"stages": (2, 4), "episodes": 3, "seed": 7}
+    assert_same_episodes(
+        evaluate_run(run, **kwargs),
+        evaluate_run(run, **kwargs, onnx=onnx),
+        reward=False,
+    )
+
+
+def test_evaluate_onnx_refuses_other_run(ppo_checkpoint, tmp_path):
+    path, _ = ppo_checkpoint
+    onnx = export_onnx(load_policy(path), tmp_path / "p.onnx")  # ppo, 랜덤화 켬
+    with pytest.raises(ValueError, match="랜덤화"):
+        evaluate_run(
+            make_run(tmp_path / "a", "ppo", None), stages=(1,), episodes=1, onnx=onnx
+        )
+    with pytest.raises(ValueError, match="알고리즘"):
+        evaluate_run(
+            make_run(tmp_path / "b", "mappo", RANDOMIZE), stages=(1,), onnx=onnx
+        )
+    with pytest.raises(FileNotFoundError):
+        evaluate_run(
+            make_run(tmp_path / "c", "ppo", RANDOMIZE), onnx=tmp_path / "없음.onnx"
+        )
+
+
+def test_onnx_predictor_single_and_batch(ppo_checkpoint, tmp_path):
+    path, model = ppo_checkpoint
+    predictor = OnnxPredictor(export_onnx(load_policy(path), tmp_path / "p.onnx"))
+    obs = random_obs(5)
+    expected, _ = model.predict(obs, deterministic=True)
+    np.testing.assert_allclose(predictor.predict(obs)[0], expected, atol=1e-5)
+    np.testing.assert_allclose(predictor.predict(obs[0])[0], expected[0], atol=1e-5)
+    assert predictor.metadata[f"{META_PREFIX}algo"] == "ppo"
