@@ -56,7 +56,8 @@ class PpoActor(nn.Module):
         return self.action_net(latent).clamp(-1.0, 1.0)
 
 
-def _metadata(algo: str, checkpoint: Path, meta: dict[str, Any]) -> dict[str, str]:
+def make_metadata(algo: str, checkpoint: Path, meta: dict[str, Any]) -> dict[str, str]:
+    """체크포인트 메타데이터(env_version, randomize, seed, global_step) → ONNX 메타데이터."""
     if meta["env_version"] != ENV_VERSION:
         raise ValueError(
             f"ENV_VERSION이 다릅니다: 체크포인트 {meta['env_version']}, 지금 {ENV_VERSION}"
@@ -83,7 +84,7 @@ def load_ppo(checkpoint: str | Path) -> ExportedPolicy:
     from twintilt.rl.ppo.trainer import load_checkpoint_meta
 
     checkpoint = Path(checkpoint)
-    metadata = _metadata("ppo", checkpoint, load_checkpoint_meta(checkpoint))
+    metadata = make_metadata("ppo", checkpoint, load_checkpoint_meta(checkpoint))
     model = PPO.load(checkpoint, device="cpu")
     return ExportedPolicy(PpoActor(model.policy).eval(), metadata)
 
@@ -95,7 +96,7 @@ def load_mappo(checkpoint: str | Path) -> ExportedPolicy:
 
     checkpoint = Path(checkpoint)
     data = load_checkpoint(checkpoint)
-    metadata = _metadata("mappo", checkpoint, data)
+    metadata = make_metadata("mappo", checkpoint, data)
     config = data["config"]
     policy = MultiAgentPolicy(
         config["share_actor"], config["hidden_sizes"], config["log_std_init"]

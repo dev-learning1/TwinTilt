@@ -123,7 +123,11 @@ python3.10 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"            # PPO 학습은 ".[dev,sb3]", ONNX 내보내기는 ".[dev,export]"
 python -m pytest -q tests
 
-# C++ 빌드·시험 (venv 활성화 상태에서. 실제 로봇용 외부 SDK 경로는 나중에 CMake 변수로: -DONNXRUNTIME_DIR=<경로>)
+# ONNX 정책 실행(twintilt_policy)용 ONNX Runtime C++ 배포판. 없으면 이 라이브러리만 빼고 빌드한다
+# (third_party/onnxruntime-*는 자동으로 찾는다. 다른 곳에 두면 cmake에 -DONNXRUNTIME_DIR=<경로>)
+mkdir -p third_party && curl -sSL https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-linux-x64-1.23.2.tgz | tar xz -C third_party
+
+# C++ 빌드·시험 (venv 활성화 상태에서)
 cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build

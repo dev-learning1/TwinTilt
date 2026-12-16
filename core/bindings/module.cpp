@@ -333,6 +333,7 @@ void BindBoardProjection(py::module_& m) {
 PYBIND11_MODULE(twintilt_core, m) {
   m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK, 안전 기능, 판 좌표 변환)";
   m.attr("__version__") = twintilt::CoreVersion();
+  m.attr("ENV_VERSION") = twintilt::kEnvVersion;
   BindPathQuery(m);
   BindDistanceMap(m);
   BindObsBuilder(m);

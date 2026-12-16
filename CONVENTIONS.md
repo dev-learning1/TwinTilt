@@ -63,8 +63,8 @@
 | 15 | IK 제어기 | **C++** | `core/src/control/ik_controller.cpp` | - (실시간 루프) |
 | 16 | FR5 통신 | **C++** (Fairino 공식 ROS 2 드라이버) | `ros/` (`fr5_driver.repos`, `setup_fr5_driver.sh`, `patches/`, `twintilt_bringup/`) | - (공식 드라이버 `frcobot_ros2`를 고정 커밋으로 받아 patch해 쓴다. 리포에는 patch와 launch만 둔다. 12.11 변경) |
 | 17 | 안전 기능 | **C++** | `core/src/control/safety.cpp` | - (실제 로봇 명령 경로) |
-| 18 | 정책 실행 노드 | **C++** | `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론) |
-| - | 정책 내보내기 | Python | `scripts/export_onnx.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환 |
+| 18 | 정책 실행 노드 | **C++** | `core/src/policy/onnx_policy.cpp` (`OnnxPolicy`, 라이브러리 `twintilt_policy`), `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론. ENV_VERSION이 다르면 거부) |
+| - | 정책 내보내기 | Python | `scripts/export_onnx.py`, `twintilt/rl/export.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환. 입력 obs (B, 11), 출력 action (B, 4) |
 | 19 | 자동 평가 | Python | `scripts/evaluate.py` | 시뮬레이션 평가는 학습 환경(Python)을 그대로 쓴다 |
 | 20 | 비교 분석 | Python (노트북) | `analysis/analysis.ipynb` | 개발 효율: pandas·matplotlib |
 
@@ -92,7 +92,7 @@ git checkout dev
 - C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev libopencv-dev libopencv-contrib-dev libyaml-cpp-dev`. pybind11은 apt가 아니라 venv에 설치된 것을 쓴다(`.[dev]`, 버전 고정). `[제안]`
 - C++ 빌드는 venv를 활성화한 뒤 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
 - Python 가상환경은 각자 리포 루트에 `python3.10 -m venv .venv`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
-- FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. `[제안]`
+- FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. ONNX Runtime은 공식 C++ 배포판(지금 1.23.2, Python `onnxruntime`과 같은 버전)을 리포의 `third_party/`에 풀면 CMake가 자동으로 찾는다(`.gitignore`). `[제안]`
 - 커밋 규칙 자동 검사(`git config core.hooksPath .githooks`)는 `.githooks/`가 리포에 추가되면 켠다. `[제안]`
 - 컴파일러, MuJoCo, Stable-Baselines3, PyTorch 버전은 **두 사람이 동일하게** 맞춘다. 버전이 다르면 같은 시드로도 결과가 달라져 비교 실험이 성립하지 않는다.
 

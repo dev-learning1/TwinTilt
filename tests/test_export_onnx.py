@@ -179,3 +179,32 @@ def test_check_parity_detects_mismatch(ppo_checkpoint, tmp_path):
         policy.actor.action_net.bias += 0.1  # 내보낸 뒤 원래 정책이 바뀜
     with pytest.raises(ValueError, match="다릅니다"):
         check_parity(policy, out, random_obs())
+
+
+def test_cpp_env_version_matches_python():
+    """C++ kEnvVersion(run_real이 ONNX를 거부하는 기준)이 Python ENV_VERSION과 같다."""
+    import twintilt_core
+
+    assert twintilt_core.ENV_VERSION == ENV_VERSION
+
+
+def test_cpp_policy_fixture_is_current():
+    """C++ 시험용 정책(tests/data/policy)이 지금 ENV_VERSION이고 정답 행동과 맞는다.
+
+    ENV_VERSION을 올리면 tests/data/make_policy_data.py를 다시 실행한다.
+    """
+    from twintilt.sim.maze_model import REPO_ROOT
+
+    data = REPO_ROOT / "tests" / "data" / "policy"
+    assert read_metadata(data / "policy.onnx")[f"{META_PREFIX}env_version"] == str(
+        ENV_VERSION
+    )
+    assert read_metadata(data / "policy_old_env.onnx")[
+        f"{META_PREFIX}env_version"
+    ] != str(ENV_VERSION)
+    rows = np.loadtxt(data / "expected.txt", dtype=np.float32)
+    np.testing.assert_allclose(
+        onnx_actions(data / "policy.onnx", rows[:, :OBS_DIM]),
+        rows[:, OBS_DIM:],
+        atol=1e-5,
+    )
