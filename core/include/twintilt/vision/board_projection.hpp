@@ -5,7 +5,9 @@
 
 namespace twintilt::vision {
 
-// 영상 픽셀과 판 좌표계 사이의 변환 (카메라 보정, 계획서 기능 13이 구현한다).
+// 영상 픽셀과 판 좌표계 사이의 변환. 구현은
+// PinholeBoardProjection(pinhole_board_projection.hpp)이고, 그 프레임의 판 자세는 카메라
+// 보정(계획서 기능 13)이 ArUco로 추정해 넣는다.
 //
 // 판 좌표계는 docs/obs_spec.md 2절과 같다: 원점은 판 안쪽 바닥 중심, +X는 오른쪽 손잡이(arm_r) 쪽,
 // +Y는 판의 위쪽 변 쪽 [m]. 공 추적은 공 중심의 (x, y)가 필요하므로, 변환은 바닥이 아니라

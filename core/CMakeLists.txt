@@ -11,7 +11,8 @@ endif()
 
 # 학습(바인딩)과 실제 로봇(run_real)이 함께 쓰는 C++ 본체.
 # 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp), 행동 변환(control/tilt_action.cpp),
-# IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp)
+# IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp),
+# 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -20,6 +21,7 @@ add_library(twintilt_core_cpp STATIC
   src/control/ik_controller.cpp
   src/control/safety.cpp
   src/vision/ball_kalman.cpp
+  src/vision/pinhole_board_projection.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp

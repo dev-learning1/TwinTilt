@@ -1,5 +1,5 @@
-// 거리맵 조회, IK, 안전 기능이 메모리를 할당하지 않는지 확인한다 (CONVENTIONS.md 9.1절: 20Hz 실시간
-// 루프)
+// 거리맵 조회, IK, 안전 기능, 판 좌표 변환이 메모리를 할당하지 않는지 확인한다
+// (CONVENTIONS.md 9.1절: 20Hz 실시간 루프)
 #include <gtest/gtest.h>
 
 #include <cstdlib>
@@ -9,6 +9,7 @@
 #include "twintilt/control/safety.hpp"
 #include "twintilt/sim/distance_map.hpp"
 #include "twintilt/testing/fr5_home.hpp"
+#include "twintilt/vision/pinhole_board_projection.hpp"
 
 namespace {
 long g_allocations = 0;
@@ -75,6 +76,31 @@ TEST(SafetyRealtime, StepDoesNotAllocate) {
   }
   EXPECT_EQ(g_allocations - before, 0);
   EXPECT_EQ(command.stop, StopReason::kNone);
+}
+
+TEST(PinholeBoardProjectionRealtime, ConversionsDoNotAllocate) {
+  using namespace twintilt::vision;
+  CameraIntrinsics k;
+  k.fx = k.fy = 615.0;
+  k.cx = 423.5;
+  k.cy = 239.5;
+  k.distortion = {0.10, -0.20, 0.001, -0.0005, 0.05};
+  PinholeBoardProjection projection(k, 0.020);
+  const Eigen::Vector3d rvec(3.0, 0.1, -0.05);  // 거의 아래를 보는 카메라
+  const Eigen::Vector3d tvec(0.0, 0.0, 0.7);
+
+  const long before = g_allocations;
+  double sum = 0.0;
+  for (int i = 0; i < 100; ++i) {
+    projection.SetPose(BoardPose::FromRotationVector(rvec * (1.0 + 0.0001 * i), tvec));
+    const auto px = projection.BoardToPixel(Eigen::Vector2d(-0.1 + 0.002 * i, 0.05));
+    if (px) {
+      const auto board = projection.PixelToBoard(*px);
+      if (board) sum += board->x();
+    }
+  }
+  EXPECT_EQ(g_allocations - before, 0);
+  EXPECT_NE(sum, 0.0);
 }
 
 }  // namespace
