@@ -48,6 +48,25 @@ if(TWINTILT_BUILD_VISION)
   )
 endif()
 
+# ArUco 판 자세 추정. OpenCV의 aruco(contrib)와 yaml-cpp가 필요하다
+find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco)
+set(_board_pose_default ${OpenCV_FOUND})
+find_package(yaml-cpp QUIET)
+if(NOT yaml-cpp_FOUND)
+  set(_board_pose_default OFF)
+endif()
+option(TWINTILT_BUILD_BOARD_POSE "ArUco 판 자세 라이브러리 twintilt_board_pose 빌드" ${_board_pose_default})
+if(TWINTILT_BUILD_BOARD_POSE)
+  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco)
+  find_package(yaml-cpp REQUIRED)
+  add_library(twintilt_board_pose STATIC src/vision/board_pose.cpp)
+  target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(twintilt_board_pose
+    PUBLIC twintilt_core_cpp opencv_core opencv_aruco
+    PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
+  )
+endif()
+
 if(TWINTILT_BUILD_PYTHON)
   # Python 3.10 고정 (ROS 2 Humble과 같은 버전). venv를 활성화했으면 venv의 Python을 먼저 찾는다
   set(PYBIND11_FINDPYTHON ON)
