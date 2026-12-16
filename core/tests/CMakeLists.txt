@@ -10,6 +10,7 @@ add_executable(twintilt_core_tests
   test_ik_controller.cpp
   test_safety.cpp
   test_ball_kalman.cpp
+  test_pinhole_board_projection.cpp
 )
 target_link_libraries(twintilt_core_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
 gtest_discover_tests(twintilt_core_tests)
@@ -21,7 +22,14 @@ gtest_discover_tests(twintilt_alloc_tests)
 
 # OpenCV가 필요한 영상 처리 시험
 if(TWINTILT_BUILD_VISION)
-  add_executable(twintilt_vision_tests test_ball_detector.cpp test_ball_tracker.cpp)
-  target_link_libraries(twintilt_vision_tests PRIVATE twintilt_vision twintilt_warnings GTest::gtest_main)
+  # calib3d는 OpenCV와 투영 규약이 같은지 확인하는 시험에만 쓴다
+  find_package(OpenCV 4 REQUIRED COMPONENTS calib3d)
+  add_executable(twintilt_vision_tests
+    test_ball_detector.cpp
+    test_ball_tracker.cpp
+    test_pinhole_board_projection_cv.cpp
+  )
+  target_link_libraries(twintilt_vision_tests
+    PRIVATE twintilt_vision opencv_calib3d twintilt_warnings GTest::gtest_main)
   gtest_discover_tests(twintilt_vision_tests)
 endif()
