@@ -62,12 +62,20 @@ endif()
 if(TWINTILT_BUILD_BOARD_POSE)
   find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco)
   find_package(yaml-cpp REQUIRED)
-  add_library(twintilt_board_pose STATIC src/vision/board_pose.cpp)
+  add_library(twintilt_board_pose STATIC
+    src/vision/board_pose.cpp
+    src/vision/camera_calibration.cpp
+  )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
     PUBLIC twintilt_core_cpp opencv_core opencv_aruco
     PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
   )
+endif()
+
+# 실행 파일 calib (카메라 보정 도구)
+if(TWINTILT_BUILD_VISION AND TWINTILT_BUILD_BOARD_POSE)
+  add_subdirectory(apps)
 endif()
 
 # ONNX 정책 실행 (기능 18, run_real). ONNX Runtime C++ 배포판이 필요하다: 공식 빌드

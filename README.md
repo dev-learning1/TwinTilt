@@ -150,6 +150,11 @@ source ros/ws/install/setup.bash
 ros2 launch twintilt_bringup fr5_dual.launch.py   # /robot1, /robot2 (IP는 configs/real.yaml)
 ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
 
+# 카메라 보정 (D435 컬러 848x480. 장치는 v4l2-ctl --list-devices로 확인, ROS 카메라 노드는 끄고 실행)
+./build/core/apps/calib capture --device /dev/video4 --out recordings/charuco   # ChArUco 6x9, DICT_5X5
+./build/core/apps/calib solve   --images recordings/charuco --out calib_d435.json
+./build/core/apps/calib check   --device /dev/video4 --intrinsics calib_d435.json   # 판 자세·공 좌표 확인
+
 # 실제 로봇 (비상정지 버튼 대기 필수)
 ./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx
 
