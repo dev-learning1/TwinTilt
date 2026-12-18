@@ -7,6 +7,6 @@ endif()
 
 add_executable(calib calib.cpp)
 target_link_libraries(calib
-  PRIVATE twintilt_vision twintilt_board_pose
+  PRIVATE twintilt_vision twintilt_board_pose yaml-cpp
           opencv_videoio opencv_highgui opencv_imgcodecs opencv_imgproc twintilt_warnings
 )

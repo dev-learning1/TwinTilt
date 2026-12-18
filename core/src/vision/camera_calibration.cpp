@@ -20,8 +20,6 @@ namespace {
 
 constexpr int kMinCorners = 8;
 constexpr std::size_t kMinViews = 10;
-constexpr double kBoardHalfX = 0.150;  // docs/obs_spec.md 1절
-constexpr double kBoardHalfY = 0.1465;
 
 // 모서리의 판 위 배치가 거의 한 줄이면 참
 bool IsNearlyCollinear(const std::vector<int>& ids, const cv::aruco::CharucoBoard& board) {
@@ -232,10 +230,6 @@ CameraCalibration LoadCalibration(const std::string& path) {
   if (c.width <= 0 || c.height <= 0) throw std::invalid_argument("영상 크기가 잘못됐습니다");
   ValidateCameraIntrinsics(c.camera);
   return c;
-}
-
-bool IsOnBoard(const Eigen::Vector2d& board_m) noexcept {
-  return std::abs(board_m.x()) <= kBoardHalfX && std::abs(board_m.y()) <= kBoardHalfY;
 }
 
 }  // namespace twintilt::vision

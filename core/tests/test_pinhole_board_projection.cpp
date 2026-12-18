@@ -231,4 +231,15 @@ TEST(CameraIntrinsics, ValidationRejectsBadValues) {
   EXPECT_NO_THROW(ValidateCameraIntrinsics(WithDistortion()));
 }
 
+TEST(IsBallOnBoard, UsesBallRadiusAndMargin) {
+  const Eigen::Vector2d board(0.300, 0.293);
+  // 공 중심 한계: x ±130, y ±126.5 mm. 여유 5 mm를 더해 ±135, ±131.5 mm까지 받는다
+  EXPECT_TRUE(IsBallOnBoard({0.135, -0.1315}, board, kBallRadiusM));
+  EXPECT_FALSE(IsBallOnBoard({0.136, 0.0}, board, kBallRadiusM));
+  EXPECT_FALSE(IsBallOnBoard({0.0, -0.132}, board, kBallRadiusM));
+  EXPECT_TRUE(IsBallOnBoard({0.130, 0.1265}, board, kBallRadiusM, 0.0));
+  EXPECT_FALSE(IsBallOnBoard({0.131, 0.0}, board, kBallRadiusM, 0.0));
+  EXPECT_FALSE(IsBallOnBoard({std::numeric_limits<double>::quiet_NaN(), 0.0}, board, kBallRadiusM));
+}
+
 }  // namespace

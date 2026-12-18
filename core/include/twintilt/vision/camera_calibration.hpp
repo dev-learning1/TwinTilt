@@ -75,7 +75,4 @@ CameraCalibration CalibrateCamera(const std::vector<CharucoView>& views, const c
 void SaveCalibration(const std::string& path, const CameraCalibration& calibration);
 CameraCalibration LoadCalibration(const std::string& path);
 
-// 공 중심이 판 안쪽(300 × 293 mm) 안에 있는지. 밖이면 잘못 찾은 것이다
-bool IsOnBoard(const Eigen::Vector2d& board_m) noexcept;
-
 }  // namespace twintilt::vision

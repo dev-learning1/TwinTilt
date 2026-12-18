@@ -2,7 +2,7 @@
 //   calib capture --device <장치> --out <폴더>
 //   calib solve   --images <폴더> --out calib_d435.json
 //   calib check   --device <장치> --intrinsics calib_d435.json [--markers
-//   configs/board_markers.yaml]
+//   configs/board_markers.yaml] [--maze configs/mazes/real.yaml]
 // capture·check 창에서 q를 누르면 끝난다. capture는 s를 누르면 지금 장면을 저장한다.
 #include <algorithm>
 #include <chrono>
@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <yaml-cpp/yaml.h>
+
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
@@ -29,7 +31,6 @@ namespace {
 
 constexpr int kWidth = 848;
 constexpr int kHeight = 480;
-constexpr double kBallRadiusM = 0.020;
 
 using Args = std::map<std::string, std::string>;
 
@@ -37,6 +38,23 @@ std::string Require(const Args& args, const std::string& key) {
   const auto it = args.find(key);
   if (it == args.end()) throw std::invalid_argument("--" + key + " 인자가 필요합니다");
   return it->second;
+}
+
+// 판 크기와 공 반지름은 미로 파일에서 읽는다 (한 곳에서만 관리한다)
+struct BoardSpec {
+  Eigen::Vector2d size_m;
+  double ball_radius_m;
+};
+
+BoardSpec LoadBoardSpec(const std::string& maze_path) {
+  const YAML::Node root = YAML::LoadFile(maze_path);
+  const auto size = root["board_size_m"].as<std::vector<double>>();
+  if (size.size() != 2) throw std::invalid_argument("board_size_m은 [X, Y]여야 합니다");
+  const double radius = root["ball_radius_m"].as<double>();
+  if (!(size[0] > 0.0 && size[1] > 0.0 && radius > 0.0)) {
+    throw std::invalid_argument("판 크기와 공 반지름은 양수여야 합니다: " + maze_path);
+  }
+  return {{size[0], size[1]}, radius};
 }
 
 // 장치 번호는 컴퓨터마다 달라 인자로 받는다 (CONVENTIONS.md 6.2절)
@@ -162,7 +180,9 @@ int Check(const Args& args) {
   const std::string markers =
       args.count("markers") ? args.at("markers") : "configs/board_markers.yaml";
   BoardPoseEstimator estimator(LoadBoardPoseConfig(markers), calibration.camera);
-  PinholeBoardProjection projection(calibration.camera, kBallRadiusM);
+  const BoardSpec board_spec = LoadBoardSpec(
+      args.count("maze") ? args.at("maze") : "configs/mazes/real.yaml");
+  PinholeBoardProjection projection(calibration.camera, board_spec.ball_radius_m);
   BallDetector detector;
   cv::VideoCapture camera = OpenCamera(Require(args, "device"));
   const auto start = std::chrono::steady_clock::now();
@@ -182,7 +202,7 @@ int Check(const Args& args) {
       status = text;
       if (const auto ball = detector.Detect(frame)) {
         const auto xy = projection.PixelToBoard(ball->center_px);
-        if (xy && IsOnBoard(*xy)) {
+        if (xy && IsBallOnBoard(*xy, board_spec.size_m, board_spec.ball_radius_m)) {
           std::snprintf(text, sizeof(text), "ball x %+.1f mm  y %+.1f mm", xy->x() * 1000.0,
                         xy->y() * 1000.0);
           ball_text = text;
@@ -213,7 +233,7 @@ int main(int argc, char** argv) {
   const char* usage =
       "사용법: calib capture --device <장치> --out <폴더>\n"
       "        calib solve --images <폴더> --out calib_d435.json\n"
-      "        calib check --device <장치> --intrinsics <json> [--markers <yaml>]\n";
+      "        calib check --device <장치> --intrinsics <json> [--markers <yaml>] [--maze <yaml>]\n";
   try {
     if (argc < 2 || argc % 2 != 0) {
       std::fputs(usage, stderr);

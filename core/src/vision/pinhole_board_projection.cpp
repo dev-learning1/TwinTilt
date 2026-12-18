@@ -177,4 +177,11 @@ std::optional<Eigen::Vector2d> PinholeBoardProjection::BoardToPixel(
                          intrinsics_.fy * d->y() + intrinsics_.cy);
 }
 
+bool IsBallOnBoard(const Eigen::Vector2d& ball_m, const Eigen::Vector2d& board_size_m,
+                   double ball_radius_m, double margin_m) noexcept {
+  const Eigen::Array2d limit_m = board_size_m.array() / 2.0 - ball_radius_m + margin_m;
+  // NaN이면 비교가 거짓이라 판 밖으로 본다
+  return (ball_m.array().abs() <= limit_m).all();
+}
+
 }  // namespace twintilt::vision

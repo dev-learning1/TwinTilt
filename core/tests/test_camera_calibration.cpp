@@ -116,11 +116,5 @@ TEST(CameraCalibration, RejectsBrokenFile) {
   std::filesystem::remove(path);
 }
 
-TEST(CameraCalibration, BoardBounds) {
-  EXPECT_TRUE(IsOnBoard({0.135, -0.131}));
-  EXPECT_FALSE(IsOnBoard({-0.30, 0.0}));
-  EXPECT_FALSE(IsOnBoard({0.0, 0.156}));
-}
-
 }  // namespace
 }  // namespace twintilt::vision
