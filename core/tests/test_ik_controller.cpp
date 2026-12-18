@@ -97,3 +97,38 @@ TEST(IkController, RejectsBadConfig) {
 }
 
 }  // namespace
+
+// 실제 배치: 12.17 시작 자세(두 팔이 판을 잡은 자세)에서 판 수평 목표에 3 mm 안으로 닿는다
+DualJoints RealStart() {
+  JointVector l;  // 192.168.57.3 = arm_l
+  l << 16.77, -109.42, -129.23, -29.54, 91.03, 17.30;
+  JointVector r;  // 192.168.57.2 = arm_r
+  r << -10.06, -68.15, 123.28, -146.23, -89.01, -12.24;
+  return {l * kDeg, r * kDeg};
+}
+
+TEST(IkController, RealLayoutMatchesStartPose) {
+  const IkController ik(RealIkControllerConfig());
+  const DualPoses targets = ik.HandTargets(Eigen::Vector2d::Zero());
+  for (int a = 0; a < kArmCount; ++a) {
+    const Eigen::Isometry3d hand =
+        ik.config().base[a] * ForwardKinematics(ik.config().arm, RealStart()[a]);
+    EXPECT_LT((hand.translation() - targets[a].translation()).norm(), 3e-3) << a;
+  }
+}
+
+TEST(IkController, RealLayoutReachesTiltRange) {
+  const IkController ik(RealIkControllerConfig());
+  DualJoints seed = RealStart();
+  const DualIkResult level = ik.Solve(Eigen::Vector2d::Zero(), seed);
+  ASSERT_EQ(level.status, IkStatus::kOk);
+  seed = level.joints_rad;
+  for (int pitch = -15; pitch <= 15; pitch += 5) {
+    for (int roll = -15; roll <= 15; roll += 5) {
+      const Eigen::Vector2d tilt(pitch * kDeg, roll * kDeg);
+      const DualIkResult result = ik.Solve(tilt, seed);
+      ASSERT_EQ(result.status, IkStatus::kOk) << pitch << ", " << roll;
+      ExpectReaches(ik, tilt, result.joints_rad);
+    }
+  }
+}

@@ -196,6 +196,8 @@ void BindIkController(py::module_& m) {
   py::class_<control::IkControllerConfig>(m, "IkControllerConfig",
                                           "IK 설정. 기본값은 assets/mjcf/fr5_dual.xml의 배치")
       .def(py::init(&control::DefaultIkControllerConfig))
+      .def_static("real", &control::RealIkControllerConfig,
+                  "실제 배치 (2026-12-17 실측). arm_l=192.168.57.3, arm_r=192.168.57.2")
       .def_readwrite("board_pivot_m", &control::IkControllerConfig::board_pivot_m)
       .def(
           "set_arm",

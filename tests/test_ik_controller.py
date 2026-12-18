@@ -66,3 +66,18 @@ def test_failure_returns_seed():
     status, joints = ik.solve((np.nan, 0.0), seed)
     assert status == "invalid_input"
     np.testing.assert_array_equal(joints, seed)
+
+
+def test_real_config_solves_from_start_pose():
+    """실제 배치: 12.17 시작 자세(arm_l=.3, arm_r=.2)에서 판 수평·기울임 모두 풀린다."""
+    config = twintilt_core.IkControllerConfig.real()
+    ik = twintilt_core.IkController(config)
+    start = np.radians(
+        [
+            [16.77, -109.42, -129.23, -29.54, 91.03, 17.30],
+            [-10.06, -68.15, 123.28, -146.23, -89.01, -12.24],
+        ]
+    )
+    for tilt in ([0.0, 0.0], [0.1, -0.1], [-0.2, 0.2]):
+        status, _ = ik.solve(np.array(tilt), start)
+        assert status == "ok"

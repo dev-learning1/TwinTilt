@@ -42,6 +42,11 @@ struct IkControllerConfig {
 // 값은 assets/mjcf/fr5_dual.xml과 같다. 베이스 배치는 [실측 필요] 제안값이다
 IkControllerConfig DefaultIkControllerConfig();
 
+// 실제 배치 (2026-12-17 실측). arm_l = 192.168.57.3(robot2), arm_r = 192.168.57.2(robot1)
+// 월드: x는 arm_l→arm_r 방향, 원점은 두 손잡이 중점의 판 회전 중심 (z 0.25 m)
+// 두 베이스 방향은 같고(yaw ≈ 0) 시뮬레이션처럼 마주 보지 않는다. tool은 로봇 tool 2·1의 150 mm를 반영한다
+IkControllerConfig RealIkControllerConfig();
+
 enum class IkStatus {
   kOk,
   kInvalidInput,  // 입력에 NaN·inf
