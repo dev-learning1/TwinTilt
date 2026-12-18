@@ -8,6 +8,9 @@
 
 namespace twintilt::vision {
 
+// IsBallOnBoard의 기본 여유 [m]
+inline constexpr double kBallOnBoardMarginM = 0.005;
+
 // 카메라 내부 파라미터 (핀홀 + 렌즈 왜곡). 픽셀 원점은 왼쪽 위 픽셀의 중심이다 (OpenCV와 같다).
 struct CameraIntrinsics {
   double fx = 0.0;  // 초점 거리 [px]
@@ -85,5 +88,12 @@ class PinholeBoardProjection : public BoardProjection {
   Eigen::Matrix3d rotation_inv_ = Eigen::Matrix3d::Identity();   // 카메라 → 판
   Eigen::Vector3d camera_in_board_m_ = Eigen::Vector3d::Zero();  // 판 좌표계의 카메라 중심
 };
+
+// 공 중심이 판 위에 있을 수 있는 자리인지. 공 중심은 벽에서 공 반지름만큼 떨어져 있으므로 한 변이
+// board_size_m - 2 * ball_radius_m인 직사각형 안에 있어야 한다. 검출 오차를 감안해 각 변에
+// margin_m만큼 여유를 둔다. 밖이면 잘못 찾은 값이므로 "공을 못 찾은 프레임"처럼 다룬다.
+// board_size_m·ball_radius_m은 미로 파일(configs/mazes/*.yaml)의 값을 넘긴다
+bool IsBallOnBoard(const Eigen::Vector2d& ball_m, const Eigen::Vector2d& board_size_m,
+                   double ball_radius_m, double margin_m = kBallOnBoardMarginM) noexcept;
 
 }  // namespace twintilt::vision
