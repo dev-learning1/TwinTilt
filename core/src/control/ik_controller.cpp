@@ -75,6 +75,35 @@ IkControllerConfig DefaultIkControllerConfig() {
   return config;
 }
 
+IkControllerConfig RealIkControllerConfig() {
+  IkControllerConfig config = DefaultIkControllerConfig();
+  // J6 좌표계에서 플랜지까지 0.1 m + 로봇 tool 150 mm. 시작 자세 두 팔의 순기구학이 로봇이 알려 준 TCP와 0.3 mm 안에서 맞는다
+  config.arm.tool = Pose({0.0, 0.0, 0.1 + 0.150});
+
+  // 손잡이 중심 (판 좌표계). 판 회전 중심은 두 손잡이 중점의 판 윗면이다
+  constexpr double kHandleX = 0.1715;
+  constexpr double kGripZ = 0.005;
+  config.board_pivot_m = Eigen::Vector3d(0.0, 0.0, 0.25);
+
+  // arm_r(.2) 베이스: 시작 자세 TCP (-501.81, -18.94, -25.60) mm가 손잡이 (+kHandleX, 0, 0.25 + kGripZ)에 오도록 놓는다
+  const Eigen::Vector3d base_r(kHandleX + 0.50181, 0.01894, 0.25 + kGripZ + 0.02560);
+  // arm_l(.3) 베이스: 손목 마커로 구한 회전 R23 (yaw -1.25°, tilt 0.21°)
+  // 위치는 시작 자세 TCP가 손잡이 (-kHandleX, 0, 같은 높이)에 오도록 고쳤다. 마커로 구한 위치(1324.3 mm)는 줄자(1312 mm)보다 12 mm 길고,
+  // 고친 위치는 1312.07 mm로 줄자와 맞는다. 마커 위치 (-1323.69, -38.19, 8.87) mm에서 (12.49, -9.32, -2.77) mm 옮겼다
+  Eigen::Matrix3d rotation_l_in_r;
+  rotation_l_in_r << 0.9997618431679468, 0.02179119627479044, 0.001183516093014034,
+      -0.021787062988227256, 0.9997568534852379, -0.0033996758144838723, -0.0012573113281449347,
+      0.003373080818795779, 0.9999935207260164;
+  Eigen::Isometry3d l_in_r = Eigen::Isometry3d::Identity();
+  l_in_r.linear() = rotation_l_in_r;
+  l_in_r.translation() = Eigen::Vector3d(-1.31119, -0.04751, 0.00611);
+
+  Eigen::Isometry3d r = Eigen::Isometry3d::Identity();
+  r.translation() = base_r;
+  config.base = {r * l_in_r, r};
+  return config;
+}
+
 Eigen::Isometry3d ForwardKinematics(const ArmKinematics& arm,
                                     const JointVector& joints_rad) noexcept {
   return WalkChain(arm, joints_rad).grasp;
