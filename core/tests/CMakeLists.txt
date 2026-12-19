@@ -10,6 +10,8 @@ add_executable(twintilt_core_tests
   test_ik_controller.cpp
   test_safety.cpp
   test_ball_kalman.cpp
+  test_imu_tilt.cpp
+  test_imu_serial.cpp
   test_pinhole_board_projection.cpp
 )
 target_link_libraries(twintilt_core_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
