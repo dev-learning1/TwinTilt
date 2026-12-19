@@ -3,7 +3,7 @@
 //
 //   tilt_speed plan --intrinsics calib_d435.json            # 움직이지 않는다: 시작 자세가 IK와 맞는지 확인
 //   tilt_speed go --profile pitch:5:10,pitch:5:20 --device /dev/video4 --intrinsics calib_d435.json
-//                 --out rows.csv [--udp] [--max-tilt-deg 6]
+//                 --out rows.csv [--udp] [--max-tilt-deg 6] [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //
 // profile 항목은 축:진폭[°]:속도[°/s]다. 축은 pitch 또는 roll. 한 항목은 0 → +A → 0 → -A → 0이다.
 // 명령은 SafetyFilter와 IkController를 거쳐 나간다 (CONVENTIONS.md 7.6절). 한계는 시험에 맞게 인자로 정한다.
@@ -213,11 +213,16 @@ int main(int argc, char** argv) {
     for (const auto& s : profile) { need_rate = std::max(need_rate, s.rate); need_amp = std::max(need_amp, s.amp_deg); }
     if (need_amp > max_tilt_deg) throw std::invalid_argument("진폭이 --max-tilt-deg보다 큽니다");
     const double hold = std::stod(Get(args, "hold-sec", "0.5"));
+    // 명령 관절과 측정 관절의 허용 차이. 관절 속도 × 지연(약 70 ms)보다 커야 한다 (속도 40°/s 이상이면 올린다)
+    const double max_dev_deg = std::stod(Get(args, "max-dev-deg", "5"));
 
     control::SafetyConfig safety_cfg;
     safety_cfg.control_period_sec = kPeriodSec;
     safety_cfg.max_tilt_rad = DegToRad(max_tilt_deg);
     safety_cfg.max_tilt_rate_rad_per_sec = DegToRad(need_rate * 1.05);  // 시험 속도를 가리지 않게
+    // 20°/s를 넘는 속도를 시험하려면 관절·끝점 속도 한계를 일부러 올려야 한다 (기본 60°/s, 0.10 m/s)
+    safety_cfg.max_joint_speed_rad_per_sec = DegToRad(std::stod(Get(args, "max-joint-speed-deg", "60")));
+    safety_cfg.max_hand_speed_mps = std::stod(Get(args, "max-hand-speed", "0.10"));
     const control::IkControllerConfig model_cfg = control::RealIkControllerConfig();
 
     // 로봇 연결 (두 대 동시)
@@ -350,7 +355,7 @@ int main(int argc, char** argv) {
                     RadToDeg(cmd.joints_rad[a][3]), RadToDeg(cmd.joints_rad[a][4]), RadToDeg(cmd.joints_rad[a][5]));
         if (arm[a].robot.ServoJ(&jp, &ext, 0, 0, static_cast<float>(kPeriodSec), 0, 0, 0, comm) != 0) { why = "ServoJ 오류"; break; }
         const double dev = RadToDeg((arm[a].JointsRad() - cmd.joints_rad[a]).cwiseAbs().maxCoeff());
-        if (dev > 5.0) { why = "측정 관절이 명령에서 5° 넘게 벗어남"; break; }
+        if (dev > max_dev_deg) { why = "측정 관절이 명령에서 " + std::to_string(max_dev_deg) + "° 넘게 벗어남"; break; }
       }
       last_cmd = cmd.joints_rad;
       const CamSample cam = camera.Latest();
