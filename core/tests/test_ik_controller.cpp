@@ -132,3 +132,46 @@ TEST(IkController, RealLayoutReachesTiltRange) {
     }
   }
 }
+
+// 측정한 시작 자세로 보정하면 기울기 0의 IK가 그 자세를 그대로 돌려준다
+TEST(IkController, CalibratedGripReproducesMeasuredPose) {
+  const DualJoints measured = RealStart();
+  const IkController ik(CalibrateGripFromJoints(RealIkControllerConfig(), measured));
+  const DualIkResult result = ik.Solve(Eigen::Vector2d::Zero(), measured);
+  ASSERT_EQ(result.status, IkStatus::kOk);
+  for (int a = 0; a < kArmCount; ++a) {
+    EXPECT_LT((result.joints_rad[a] - measured[a]).cwiseAbs().maxCoeff(), 1e-4) << a;
+  }
+}
+
+// 판을 30 mm 든 자세로 보정하면 회전 중심이 그만큼 올라간다
+TEST(IkController, CalibratedGripFollowsLiftedBoard) {
+  IkControllerConfig lifted = RealIkControllerConfig();
+  lifted.board_pivot_m.z() += 0.03;
+  const DualIkResult up = IkController(lifted).Solve(Eigen::Vector2d::Zero(), RealStart());
+  ASSERT_EQ(up.status, IkStatus::kOk);
+  const IkControllerConfig calibrated = CalibrateGripFromJoints(RealIkControllerConfig(), up.joints_rad);
+  EXPECT_NEAR(calibrated.board_pivot_m.z(), RealIkControllerConfig().board_pivot_m.z() + 0.03, 1e-3);
+  EXPECT_NEAR(calibrated.board_pivot_m.x(), 0.0, 2e-3);
+  EXPECT_NEAR(calibrated.board_pivot_m.y(), 0.0, 2e-3);
+}
+
+// 보정한 설정으로 기울여도 두 손이 목표에 닿는다
+TEST(IkController, CalibratedGripReachesTiltRange) {
+  const IkController ik(CalibrateGripFromJoints(RealIkControllerConfig(), RealStart()));
+  DualJoints seed = RealStart();
+  for (int pitch = -10; pitch <= 10; pitch += 5) {
+    for (int roll = -10; roll <= 10; roll += 5) {
+      const Eigen::Vector2d tilt(pitch * kDeg, roll * kDeg);
+      const DualIkResult result = ik.Solve(tilt, seed);
+      ASSERT_EQ(result.status, IkStatus::kOk) << pitch << ", " << roll;
+      ExpectReaches(ik, tilt, result.joints_rad);
+    }
+  }
+}
+
+TEST(IkController, CalibrateGripRejectsNonFinite) {
+  DualJoints bad = RealStart();
+  bad[1][2] = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_THROW(CalibrateGripFromJoints(RealIkControllerConfig(), bad), std::invalid_argument);
+}

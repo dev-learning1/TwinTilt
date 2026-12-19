@@ -47,6 +47,15 @@ IkControllerConfig DefaultIkControllerConfig();
 // 두 베이스 방향은 같고(yaw ≈ 0) 시뮬레이션처럼 마주 보지 않는다. tool은 로봇 tool 2·1의 150 mm를 반영한다
 IkControllerConfig RealIkControllerConfig();
 
+// 시작할 때 측정한 두 팔 관절로 "기울기 0일 때의 손 자세"를 정한 설정을 만든다.
+// 판을 놓는 위치와 손잡이를 잡은 방향은 놓을 때마다 달라서, 고정값(RealIkControllerConfig)은 SafetyFilter의
+// 시작 허용 오차(1°)를 지키지 못한다. 실제 판 위치에서 판을 든 높이도 이 값으로 정해진다.
+// 팔·베이스는 그대로 두고, 판 회전 중심을 두 손의 평균 위치 오차만큼 옮긴 뒤 기울기 0의 두 손이 측정한
+// 자세가 되도록 grip_in_board를 고친다. 두 팔이 같은 판을 쥐고 있을 때 부른다.
+// 측정값이 유한하지 않으면 std::invalid_argument. 초기화 때만 부른다 (실시간 루프 밖)
+IkControllerConfig CalibrateGripFromJoints(const IkControllerConfig& base_config,
+                                           const DualJoints& measured_rad);
+
 enum class IkStatus {
   kOk,
   kInvalidInput,  // 입력에 NaN·inf

@@ -109,6 +109,30 @@ Eigen::Isometry3d ForwardKinematics(const ArmKinematics& arm,
   return WalkChain(arm, joints_rad).grasp;
 }
 
+IkControllerConfig CalibrateGripFromJoints(const IkControllerConfig& base_config,
+                                           const DualJoints& measured_rad) {
+  for (int a = 0; a < kArmCount; ++a) {
+    if (!measured_rad[a].allFinite()) {
+      throw std::invalid_argument("CalibrateGripFromJoints: 측정 관절에 NaN·inf가 있습니다");
+    }
+  }
+  IkControllerConfig config = base_config;
+  DualPoses hand;
+  Eigen::Isometry3d board = Eigen::Isometry3d::Identity();
+  board.translation() = config.board_pivot_m;
+  Eigen::Vector3d shift = Eigen::Vector3d::Zero();
+  for (int a = 0; a < kArmCount; ++a) {
+    hand[a] = config.base[a] * ForwardKinematics(config.arm, measured_rad[a]);
+    shift += (hand[a].translation() - (board * config.grip_in_board[a]).translation()) / kArmCount;
+  }
+  config.board_pivot_m += shift;
+  board.translation() = config.board_pivot_m;
+  for (int a = 0; a < kArmCount; ++a) {
+    config.grip_in_board[a] = board.inverse() * hand[a];
+  }
+  return config;
+}
+
 Eigen::Matrix3d BoardRotation(const Eigen::Vector2d& tilt_rad) noexcept {
   return (Eigen::AngleAxisd(tilt_rad[0], Eigen::Vector3d::UnitY()) *
           Eigen::AngleAxisd(tilt_rad[1], -Eigen::Vector3d::UnitX()))
