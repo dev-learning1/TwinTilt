@@ -10,3 +10,27 @@ target_link_libraries(calib
   PRIVATE twintilt_vision twintilt_board_pose yaml-cpp
           opencv_videoio opencv_highgui opencv_imgcodecs opencv_imgproc twintilt_warnings
 )
+
+# tilt_speed: 판 기울기 속도 시험 (12.23 ServoJ 시험). Fairino C++ SDK가 있어야 빌드한다.
+# -DFAIRINO_SDK_DIR=<폴더>로 넘긴다 (include/robot.h와 lib/libfairino.so.<버전>이 있는 폴더).
+# SDK는 리포에 넣지 않는다. 공식 ROS 2 드라이버(frcobot_ros2)의 fairino_hardware_*/libfairino를 쓰면 된다.
+set(FAIRINO_SDK_DIR "" CACHE PATH "Fairino C++ SDK 폴더 (include/, lib/)")
+if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
+  # 받은 libfairino.so·.so.2가 링크가 아니라 텍스트 파일인 경우가 있어 실제 파일(.so.x.y.z)을 직접 링크한다
+  file(GLOB _fairino_lib "${FAIRINO_SDK_DIR}/lib/libfairino.so.*.*.*")
+  if(_fairino_lib)
+    list(GET _fairino_lib 0 _fairino_lib)
+    add_executable(tilt_speed tilt_speed.cpp)
+    target_include_directories(tilt_speed SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
+    target_link_libraries(tilt_speed
+      PRIVATE twintilt_core_cpp twintilt_board_pose yaml-cpp opencv_videoio opencv_imgproc
+              twintilt_warnings "${_fairino_lib}" pthread
+    )
+    get_filename_component(_fairino_lib_dir "${_fairino_lib}" DIRECTORY)
+    set_target_properties(tilt_speed PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
+  else()
+    message(STATUS "tilt_speed를 빌드하지 않습니다 (${FAIRINO_SDK_DIR}/lib/libfairino.so.x.y.z 없음)")
+  endif()
+else()
+  message(STATUS "tilt_speed를 빌드하지 않습니다 (-DFAIRINO_SDK_DIR 필요)")
+endif()
