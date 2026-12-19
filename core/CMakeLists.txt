@@ -1,6 +1,7 @@
 # C++ 라이브러리 twintilt_core_cpp, Python 모듈 twintilt_core, 단위 시험
 
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+find_package(Threads REQUIRED)
 
 # 모든 C++ 대상에 같은 경고 옵션을 건다 (CONVENTIONS.md 9.1절: 경고 없이 빌드)
 add_library(twintilt_warnings INTERFACE)
@@ -12,7 +13,9 @@ endif()
 # 학습(바인딩)과 실제 로봇(run_real)이 함께 쓰는 C++ 본체.
 # 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp), 행동 변환(control/tilt_action.cpp),
 # IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp),
-# 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp)
+# 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp),
+# 기울기 시험 프로필(control/tilt_profile.cpp), CSV 기록기(io/csv_log.cpp),
+# OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -20,12 +23,16 @@ add_library(twintilt_core_cpp STATIC
   src/control/tilt_action.cpp
   src/control/ik_controller.cpp
   src/control/safety.cpp
+  src/control/tilt_profile.cpp
+  src/io/csv_log.cpp
+  src/sensing/imu_tilt.cpp
+  src/sensing/imu_serial.cpp
   src/vision/ball_kalman.cpp
   src/vision/pinhole_board_projection.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp
-  PUBLIC Eigen3::Eigen
+  PUBLIC Eigen3::Eigen Threads::Threads
   PRIVATE twintilt_warnings
 )
 target_compile_definitions(twintilt_core_cpp PRIVATE TWINTILT_VERSION="${PROJECT_VERSION}")
@@ -49,7 +56,7 @@ if(TWINTILT_BUILD_VISION)
 endif()
 
 # ArUco 판 자세 추정. OpenCV의 aruco(contrib)와 yaml-cpp가 필요하다
-find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco)
+find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio)
 set(_board_pose_default ${OpenCV_FOUND})
 find_package(yaml-cpp QUIET)
 if(NOT yaml-cpp_FOUND)
@@ -60,15 +67,16 @@ if(NOT TWINTILT_BUILD_BOARD_POSE)
   message(STATUS "twintilt_board_pose를 빌드하지 않습니다 (OpenCV aruco(libopencv-contrib-dev)와 libyaml-cpp-dev 필요)")
 endif()
 if(TWINTILT_BUILD_BOARD_POSE)
-  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco)
+  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio)
   find_package(yaml-cpp REQUIRED)
   add_library(twintilt_board_pose STATIC
     src/vision/board_pose.cpp
+    src/vision/board_tilt_camera.cpp
     src/vision/camera_calibration.cpp
   )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
-    PUBLIC twintilt_core_cpp opencv_core opencv_aruco
+    PUBLIC twintilt_core_cpp opencv_core opencv_aruco opencv_videoio
     PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
   )
 endif()
