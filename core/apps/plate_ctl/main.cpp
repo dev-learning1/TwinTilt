@@ -4,6 +4,8 @@
 //   plate_ctl grip                        # 그리퍼가 비활성이면 활성화한 뒤 닫고, 쥠이 확인되지 않으면 실패로 끝낸다
 //   plate_ctl move --dz-mm 30 [--sec 6]   # 판을 쥔 채 두 팔을 동시에 올린다 (음수면 내린다)
 //   plate_ctl release                     # 두 팔이 받침 높이에 있을 때만 그리퍼를 연다
+//   plate_ctl pose                        # 움직이지 않는다: 두 팔의 현재 관절·TCP를 saved_poses.yaml 형식으로 출력한다
+//   plate_ctl start --arm l|r [--vel 5] [--go 1]   # 출발 자세(saved_poses start)로 팔 하나를 관절 이동한다. --go 없이는 움직이지 않고 계획만 출력
 //   plate_ctl knots --dz-mm 30 --out k.csv  # 움직이지 않는다: dz 이동의 역기구학 구간점을 파일로 저장 (ROS 2 시험 클라이언트가 읽는다)
 //
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z다 (--poses로 다른 파일, --seat-z-l/--seat-z-r로 값을 직접 준다).
@@ -257,7 +259,111 @@ int WriteKnots(Arm (&arm)[2], const Args& args) {
   return 0;
 }
 
+// ---------------------------------------------------------------- start
+// 출발 자세(saved_poses.yaml의 start)로 팔 하나를 MoveJ로 보낸다. 관절 보간이라 중간 경로를 미리 알 수 없어서
+// 팔 하나씩, 낮은 속도로만 하고 --go 1을 줘야 움직인다 (주지 않으면 계획만 출력한다).
+// 판을 쥐고 있으면 거부한다. 도착은 관절 오차 0.2°와 TCP 위치(시작 자세와 2 mm)로 확인한다.
+int GoStart(Arm (&arm)[2], const Args& args) {
+  const std::string which = Get(args, "arm", "");
+  if (which != "l" && which != "r") throw std::invalid_argument("--arm l 또는 --arm r이 필요합니다 (한 번에 팔 하나)");
+  const int a = which == "l" ? 0 : 1;
+  const double vel = GetNumber(args, "vel", "5");
+  if (vel < 1.0 || vel > 20.0) throw std::invalid_argument("--vel은 1~20 (%)");
+  const bool go = Get(args, "go", "0") == "1";
+
+  const YAML::Node node = YAML::LoadFile(Get(args, "poses", "configs/local/saved_poses.yaml"))["start"][kIps[a]];
+  if (!node || !node["joint_deg"] || node["joint_deg"].size() != 6 || !node["tcp"] || node["tcp"].size() < 3) {
+    throw std::runtime_error(std::string("start에 joint_deg·tcp가 없습니다: ") + kIps[a]);
+  }
+  double target[6];
+  for (int j = 0; j < 6; ++j) target[j] = node["joint_deg"][j].as<double>();
+  const double tcp_target[3] = {node["tcp"][0].as<double>(), node["tcp"][1].as<double>(), node["tcp"][2].as<double>()};
+  JointPos jp(target[0], target[1], target[2], target[3], target[4], target[5]);
+
+  // 저장된 관절과 TCP가 서로 맞는지 (오래되었거나 잘못된 자세인지) 순기구학으로 확인한다
+  DescPose fk;
+  if (arm[a].robot.GetForwardKin(&jp, &fk) != 0) throw std::runtime_error("순기구학 계산 실패");
+  const double fk_err = std::sqrt(std::pow(fk.tran.x - tcp_target[0], 2) + std::pow(fk.tran.y - tcp_target[1], 2) + std::pow(fk.tran.z - tcp_target[2], 2));
+  std::printf("%s: 목표 관절 [%.2f %.2f %.2f %.2f %.2f %.2f], 목표 TCP [%.1f %.1f %.1f] (관절과 TCP 일치 오차 %.2f mm)\n", kArmNames[a], target[0], target[1], target[2],
+              target[3], target[4], target[5], tcp_target[0], tcp_target[1], tcp_target[2], fk_err);
+  double worst = 0.0;
+  std::printf("  현재 관절 [");
+  for (int j = 0; j < 6; ++j) {
+    std::printf("%s%.2f", j ? " " : "", arm[a].state.jt_cur_pos[j]);
+    worst = std::max(worst, std::fabs(arm[a].state.jt_cur_pos[j] - target[j]));
+  }
+  std::printf("], 현재 TCP [%.1f %.1f %.1f], 가장 큰 관절 차이 %.1f°\n", arm[a].state.tl_cur_pos[0], arm[a].state.tl_cur_pos[1], arm[a].state.tl_cur_pos[2], worst);
+
+  if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+  if (fk_err > 2.0) throw std::runtime_error("저장된 관절과 TCP가 맞지 않습니다. 이 자세는 쓰지 않습니다");
+  for (int b = 0; b < 2; ++b) {
+    if (arm[b].HoldingPlate()) throw std::runtime_error(std::string("판을 쥐고 있습니다 (") + kIps[b] + "). 쥔 채로는 출발 자세로 보내지 않습니다");
+  }
+  if (!go) {
+    std::printf("계획만 출력했습니다 (속도 %.0f%%). 움직이려면 --go 1을 주세요. 로봇은 움직이지 않았습니다\n", vel);
+    return 0;
+  }
+  std::printf("이동 시작: %s MoveJ 속도 %.0f%%\n", kArmNames[a], vel);
+  std::fflush(stdout);
+  ExaxisPos ext(0, 0, 0, 0);
+  DescPose off(0, 0, 0, 0, 0, 0);
+  const errno_t rc = arm[a].robot.MoveJ(&jp, arm[a].state.tool, 0, static_cast<float>(vel), 100.0f, 100.0f, &ext, -1.0f, 0, &off);
+  if (rc != 0) {
+    arm[a].robot.StopMotion();
+    throw std::runtime_error("MoveJ 실패, 오류 코드 " + std::to_string(rc));
+  }
+  Sleep(0.5);
+  if (!arm[a].Read()) throw std::runtime_error("상태 읽기 실패");
+  double err = 0.0;
+  for (int j = 0; j < 6; ++j) err = std::max(err, std::fabs(arm[a].state.jt_cur_pos[j] - target[j]));
+  const double pos_err = std::sqrt(std::pow(arm[a].state.tl_cur_pos[0] - tcp_target[0], 2) + std::pow(arm[a].state.tl_cur_pos[1] - tcp_target[1], 2) +
+                                   std::pow(arm[a].state.tl_cur_pos[2] - tcp_target[2], 2));
+  std::printf("도착: 가장 큰 관절 오차 %.3f°, TCP [%.2f %.2f %.2f] (시작 자세와 %.2f mm), 오류 main %d sub %d\n", err, arm[a].state.tl_cur_pos[0],
+              arm[a].state.tl_cur_pos[1], arm[a].state.tl_cur_pos[2], pos_err, static_cast<int>(arm[a].state.main_code), static_cast<int>(arm[a].state.sub_code));
+  return (err <= 0.2 && pos_err <= 2.0 && !arm[a].Bad()) ? 0 : 1;
+}
+
 // ---------------------------------------------------------------- release
+// 현재 관절·TCP를 saved_poses.yaml의 start 형식으로 출력한다 (읽기만 한다).
+// --samples N(기본 20)번을 --interval 초(기본 0.5) 간격으로 읽어 평균을 내고, 흩어짐(최대-최소)을 함께 출력한다.
+// 흩어짐이 TCP 0.05 mm, 관절 0.01°를 넘으면 팔이 아직 움직이는 중이라 값을 저장하면 안 된다 (종료 코드 3)
+int PrintPose(Arm (&arm)[2], const Args& args) {
+  const int n = static_cast<int>(GetNumber(args, "samples", "20"));
+  const double interval = GetNumber(args, "interval", "0.5");
+  if (n < 2 || n > 200) throw std::invalid_argument("--samples는 2~200");
+  if (interval < 0.05 || interval > 5.0) throw std::invalid_argument("--interval은 0.05~5 초");
+  double lo[2][12], hi[2][12], sum[2][12] = {};
+  for (int k = 0; k < n; ++k) {
+    if (k > 0) Sleep(interval);
+    if (!Refresh(arm)) throw std::runtime_error("상태 읽기 실패");
+    for (int a = 0; a < 2; ++a) {
+      double v[12];
+      for (int j = 0; j < 6; ++j) { v[j] = arm[a].state.jt_cur_pos[j]; v[6 + j] = arm[a].state.tl_cur_pos[j]; }
+      for (int j = 0; j < 12; ++j) {
+        if (k == 0) lo[a][j] = hi[a][j] = v[j];
+        lo[a][j] = std::min(lo[a][j], v[j]);
+        hi[a][j] = std::max(hi[a][j], v[j]);
+        sum[a][j] += v[j];
+      }
+    }
+  }
+  bool still = true;
+  for (int a = 1; a >= 0; --a) {  // 파일 순서(.2, .3)
+    double mean[12], spread_joint = 0.0, spread_tcp = 0.0;
+    for (int j = 0; j < 12; ++j) mean[j] = sum[a][j] / n;
+    for (int j = 0; j < 6; ++j) spread_joint = std::max(spread_joint, hi[a][j] - lo[a][j]);
+    for (int j = 6; j < 9; ++j) spread_tcp = std::max(spread_tcp, hi[a][j] - lo[a][j]);
+    still = still && spread_joint <= 0.01 && spread_tcp <= 0.05;
+    const auto& st = arm[a].state;
+    std::printf("\"%s\":\n  joint_deg: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tcp: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tool: %d\n  gripper_pos: %d  # motiondone %d, 오류 %d/%d\n", kIps[a],
+                mean[0], mean[1], mean[2], mean[3], mean[4], mean[5], mean[6], mean[7], mean[8], mean[9], mean[10], mean[11], static_cast<int>(st.tool),
+                static_cast<int>(st.gripper_position), static_cast<int>(st.gripper_motiondone), static_cast<int>(st.main_code), static_cast<int>(st.sub_code));
+    std::printf("  # %d번 평균, 흩어짐: 관절 최대 %.3f°, TCP xyz 최대 %.3f mm, z %.3f mm\n", n, spread_joint, spread_tcp, hi[a][8] - lo[a][8]);
+  }
+  if (!still) std::fprintf(stderr, "팔이 아직 움직이는 중입니다 (흩어짐이 관절 0.01° 또는 TCP 0.05 mm를 넘음). 이 값은 저장하지 마세요\n");
+  return still ? 0 : 3;
+}
+
 int Release(Arm (&arm)[2], const Args& args) {
   const auto seat = SeatHeights(args);
   const double tol = GetNumber(args, "tol-mm", "1.0");
@@ -287,7 +393,7 @@ int Run(int argc, char** argv) {
   if (argc < 2) throw std::invalid_argument("사용법: plate_ctl status|grip|move|release [--인자 값]");
   const std::string mode = argv[1];
   const Args args = ParseArgs(argc, argv);
-  if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots") throw std::invalid_argument("모드는 status, grip, move, release, knots");
+  if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose");
   Arm arm[2];
   Connect(arm);
   if (mode == "status") {
@@ -300,6 +406,8 @@ int Run(int argc, char** argv) {
   if (mode == "grip") return Grip(arm);
   if (mode == "move") return Move(arm, args);
   if (mode == "knots") return WriteKnots(arm, args);
+  if (mode == "start") return GoStart(arm, args);
+  if (mode == "pose") return PrintPose(arm, args);
   return Release(arm, args);
 }
 
