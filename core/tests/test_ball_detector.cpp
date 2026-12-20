@@ -91,6 +91,18 @@ TEST(BallDetector, UsesHintToChooseAmongCandidates) {
   EXPECT_NEAR(near_hint->center_px.x(), 600.0, 0.5);
 }
 
+// 후보 목록에는 크기·모양 검사를 통과한 덩어리가 모두 들어 있다
+TEST(BallDetector, ListsAllCandidates) {
+  BallDetector detector;
+  cv::Mat img = Board();
+  DrawBall(img, {200.0, 200.0}, 18.0);
+  DrawBall(img, {600.0, 300.0}, 30.0);
+  cv::rectangle(img, cv::Rect(300, 400, 200, 15), kOrange, cv::FILLED);  // 길쭉해서 빠진다
+  const auto& candidates = detector.DetectCandidates(img);
+  ASSERT_EQ(candidates.size(), 2u);
+  EXPECT_TRUE(detector.DetectCandidates(cv::Mat()).empty());
+}
+
 TEST(BallDetector, RoiLimitsSearchAndKeepsImageCoordinates) {
   BallDetector detector;
   cv::Mat img = Board();
