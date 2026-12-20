@@ -95,13 +95,15 @@ TEST(BallReal, ExitHoleMatchesMazeFile) {
   EXPECT_NEAR((*scene.result.board_m - maze.exit_m).norm(), maze.ball_radius_m + maze.exit_radius_m, 0.003);
 }
 
-// 칸막이가 공 아래쪽을 가리면 덩어리 중심이 카메라 반대쪽으로 밀린다 (12.20 실측 약 4.5 mm).
-// 보정을 넣으면 이 시험의 허용 범위를 줄인다
-TEST(BallReal, InnerWallOcclusionBiasIsBounded) {
+// 위쪽 막다른 칸(A 자리)에서 칸막이 "9 가로"에 붙인 공. 미로 파일대로면 y 121.5 mm인데 약 4.5 mm 크게 읽힌다.
+// 12.20 재확인 결과 대부분은 칸막이 때문이 아니다: 같은 자리에서 공을 위 외벽에 붙여도 126.5 대신 130.2로 약 3.7 mm 크게 읽힌다.
+// 칸막이가 공 아래 앞부분을 가려 생기는 몫은 약 1 mm다 (영상에서 덩어리 반지름 16.1 px, 가려지지 않으면 17.1 px).
+// 실물 칸 폭도 미로 파일(45 mm)보다 1~2 mm 넓다 (configs/mazes/real.yaml 머리 주석). 원인을 찾아 보정하면 허용 범위를 줄인다
+TEST(BallReal, TopPocketReadingIsBounded) {
   const Scene scene = Track("wall_A_lit.jpg");
   ASSERT_EQ(scene.result.status, FrameResult::Status::kUpdated);
   const double bias = scene.result.board_m->y() - 0.1215;
-  EXPECT_GT(bias, 0.0) << "가려지면 카메라 반대쪽(+y)으로 밀린다";
+  EXPECT_GT(bias, 0.0) << "위쪽 가운데에서는 +y로 치우쳐 읽힌다";
   EXPECT_LT(bias, 0.006);
 }
 
