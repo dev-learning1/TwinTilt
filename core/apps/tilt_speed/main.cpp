@@ -1,12 +1,16 @@
 // 판 기울기 속도 시험 (12.23 ServoJ 시험, 계획서 기능 16). 두 팔이 판을 잡고 기울기를 일정한 속도로
 // 올렸다 내리며 로봇 명령에서 실제 판 움직임까지의 지연과 따라갈 수 있는 최대 속도를 잰다.
 //
-//   tilt_speed plan                       # 움직이지 않는다: 시작 자세가 IK와 맞는지 확인
+//   tilt_speed plan [--imu ...]           # 움직이지 않는다: 시작 자세가 IK와 맞는지 확인 (--imu를 주면 영점 높이도 확인)
 //   tilt_speed go --profile pitch:5:10,roll:5:20 --out rows.csv [--device /dev/video4] [--intrinsics calib_d435.json]
 //                 [--markers configs/board_markers.yaml] [--udp] [--hold-sec 0.5] [--max-tilt-deg 6]
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
-//                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2]]
+//                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2] [--imu-min-lift-mm 20] [--poses 파일 | --seat-z-l N --seat-z-r N]]
 //   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
+//
+// --imu의 영점은 판을 쥐고 받침에서 --imu-min-lift-mm 이상 든 상태에서만 잰다 (아니면 영점을 잡지 않고 거부한다).
+// 받침 위 영점은 들었다 내리면 pitch가 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀌기 때문이다 (docs/troubleshooting TS-HW-03).
+// 받침 높이는 configs/local/saved_poses.yaml의 start TCP z이고, 영점은 정지 검사(자이로·기울기 변화)를 통과해야 한다.
 //
 // profile 항목은 축:진폭[°]:속도[°/s]다. 축은 pitch 또는 roll. 한 항목은 0 → +A → 0 → -A → 0이다.
 // 명령은 SafetyFilter와 IkController를 거쳐 나간다 (CONVENTIONS.md 7.6절). 한계는 시험에 맞게 인자로 정한다.
@@ -14,6 +18,7 @@
 // 필요: 판을 두 팔이 잡고 있어야 하고(그리퍼가 물체를 잡은 상태), 카메라가 판 마커를 봐야 한다.
 // 비상정지는 사람이 잡는다. 이 도구는 이상이 보이면 StopMotion을 보내지만 비상정지를 대신하지 않는다.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +30,7 @@
 #include <thread>
 
 #include "arm.hpp"
+#include "seat.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/control/ik_controller.hpp"
 #include "twintilt/control/safety.hpp"
@@ -184,15 +190,43 @@ std::unique_ptr<vision::BoardTiltCamera> OpenCamera(const Args& args) {
   return camera;
 }
 
-// --imu가 없으면 nullptr. 있으면 열고, 로봇이 서 있는 동안 영점을 잰다
-std::unique_ptr<sensing::ImuSerialReader> OpenImu(const Args& args) {
+// 영점은 판을 든 높이에서만 잰다. 받침에서 min_lift_mm 이상 올라와 있지 않으면 std::runtime_error.
+// 받침 높이는 --seat-z-l/--seat-z-r로 직접 주거나, 아니면 --poses(기본 configs/local/saved_poses.yaml)의 start에서 읽는다
+void RequireLifted(const Args& args, const io::Fr5Network& net, Arm (&arm)[2], double min_lift_mm) {
+  std::array<double, 2> seat{};
+  const bool has_l = args.count("seat-z-l"), has_r = args.count("seat-z-r");
+  if (has_l != has_r) throw std::invalid_argument("--seat-z-l과 --seat-z-r은 함께 줘야 합니다");
+  if (has_l) {
+    seat = {GetNumber(args, "seat-z-l", "0"), GetNumber(args, "seat-z-r", "0")};
+  } else {
+    const std::string poses = Get(args, "poses", "configs/local/saved_poses.yaml");
+    try {
+      seat = tilt_speed::LoadSeatHeights(poses, net.ip[0], net.ip[1]);
+    } catch (const std::exception& e) {
+      throw std::runtime_error("받침 높이를 읽지 못했습니다 (" + poses + "): " + e.what() + ". --seat-z-l/--seat-z-r로 직접 주세요");
+    }
+  }
+  double lift[2];
+  for (int a = 0; a < 2; ++a) {
+    if (!arm[a].Read()) throw std::runtime_error("상태 읽기 실패");
+    lift[a] = arm[a].state.tl_cur_pos[2] - seat[a];
+  }
+  std::printf("IMU 영점 높이: 받침 대비 arm_l %+.2f mm, arm_r %+.2f mm (최소 %.0f mm)\n", lift[0], lift[1], min_lift_mm);
+  if (lift[0] < min_lift_mm || lift[1] < min_lift_mm) {
+    throw std::runtime_error("IMU 영점은 판을 든 상태에서 잡아야 합니다. 받침 대비 높이가 모자랍니다 (먼저 plate_ctl move --dz-mm 30으로 든다)");
+  }
+}
+
+// --imu가 없으면 nullptr. 있으면 열고, 판을 든 채 로봇이 서 있는 동안 영점을 잰다
+std::unique_ptr<sensing::ImuSerialReader> OpenImu(const Args& args, const io::Fr5Network& net, Arm (&arm)[2]) {
   if (!args.count("imu")) return nullptr;
+  RequireLifted(args, net, arm, GetNumber(args, "imu-min-lift-mm", "20"));
   auto imu = std::make_unique<sensing::ImuSerialReader>(Get(args, "imu", "/dev/ttyACM0"));
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
   if (imu->Latest().lines < 20) throw std::runtime_error("IMU 값이 들어오지 않습니다 (--imu 포트 확인, 시리얼 모니터는 닫을 것)");
   // 방금 움직였으면 판이 흔들리니 먼저 잠깐 기다린 뒤 잰다
   std::this_thread::sleep_for(std::chrono::duration<double>(GetNumber(args, "imu-settle-sec", "1")));
-  imu->Calibrate(GetNumber(args, "imu-zero-sec", "2"));
+  imu->Calibrate(GetNumber(args, "imu-zero-sec", "2"));  // 가만하지 않았으면 여기서 예외 (ImuTiltConfig의 영점 검사)
   std::printf("IMU 영점 완료\n");
   return imu;
 }
@@ -314,6 +348,8 @@ int Run(int argc, char** argv) {
   std::printf("프로필 %zu개, 예상 %.1f초, 전송 %s, 한계: 기울기 ±%.1f° 속도 %.1f°/s\n", s.profile.size(), player.Duration(),
               s.comm ? "UDP" : "XML-RPC", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec));
   if (!s.go) {
+    // --imu를 주면 go가 영점을 잴 수 있는 높이인지 미리 확인한다 (움직이지 않는다)
+    if (args.count("imu")) RequireLifted(args, s.net, arm, GetNumber(args, "imu-min-lift-mm", "20"));
     std::printf("plan 끝 (로봇은 움직이지 않았습니다)\n");
     std::fflush(stdout);
     return start_ok ? 0 : 3;
@@ -324,7 +360,7 @@ int Run(int argc, char** argv) {
     if (!arm[a].HoldingPlate()) throw std::runtime_error("그리퍼가 판을 잡고 있지 않습니다 (motiondone != 2)");
   }
   const auto camera = OpenCamera(args);
-  const auto imu = OpenImu(args);
+  const auto imu = OpenImu(args, s.net, arm);
   control::SafetyFilter safety(s.safety, ik_cfg);
   const double t_start = MonotonicSec();
   for (int a = 0; a < 2; ++a) safety.OnFeedback(a, seed[a], t_start);
@@ -354,6 +390,7 @@ int main(int argc, char** argv) {
     // FRRobot의 CloseRPC가 종료 때 가끔 비정상 종료해서 _Exit로 끝낸다
     std::_Exit(Run(argc, argv));
   } catch (const std::exception& e) {
+    std::fflush(stdout);  // _Exit는 버퍼를 비우지 않아, 출력을 파일·파이프로 보내면 오류 앞의 출력이 사라진다
     std::fprintf(stderr, "오류: %s\n", e.what());
     std::fflush(stderr);
     std::_Exit(2);
