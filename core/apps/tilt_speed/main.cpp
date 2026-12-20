@@ -6,6 +6,7 @@
 //                 [--markers configs/board_markers.yaml] [--udp] [--hold-sec 0.5] [--max-tilt-deg 6]
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2]]
+//   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
 //
 // profile 항목은 축:진폭[°]:속도[°/s]다. 축은 pitch 또는 roll. 한 항목은 0 → +A → 0 → -A → 0이다.
 // 명령은 SafetyFilter와 IkController를 거쳐 나간다 (CONVENTIONS.md 7.6절). 한계는 시험에 맞게 인자로 정한다.
@@ -29,6 +30,7 @@
 #include "twintilt/control/safety.hpp"
 #include "twintilt/control/tilt_profile.hpp"
 #include "twintilt/io/csv_log.hpp"
+#include "twintilt/io/real_config.hpp"
 #include "twintilt/sensing/imu_serial.hpp"
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
@@ -38,8 +40,7 @@ using tilt_speed::Arm;
 
 namespace {
 
-constexpr double kPeriodSec = 0.008;                           // ServoJ 주기 (cmdT)
-const char* const kIps[2] = {"192.168.57.3", "192.168.57.2"};  // (arm_l, arm_r)
+constexpr double kPeriodSec = 0.008;  // ServoJ 주기 (cmdT)
 const char* const kArmNames[2] = {"arm_l", "arm_r"};
 
 constexpr double RadToDeg(double r) { return r * 180.0 / kPi; }
@@ -80,6 +81,7 @@ struct Settings {
   double hold_sec = 0.5;
   std::vector<control::ProfileSegment> profile;
   control::SafetyConfig safety;
+  io::Fr5Network net;  // 두 팔의 IP (arm_l, arm_r). 소스에 쓰지 않고 configs/real.yaml에서 읽는다
 };
 
 Settings MakeSettings(const std::string& mode, const Args& args) {
@@ -87,6 +89,7 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   s.go = mode == "go";
   if (!s.go && mode != "plan") throw std::invalid_argument("모드는 plan 또는 go");
   s.comm = args.count("udp") ? 1 : 0;
+  s.net = io::LoadFr5Network(Get(args, "real-config", io::DefaultRealConfigPath()));
   s.max_tilt_deg = GetNumber(args, "max-tilt-deg", "6");
   s.max_dev_deg = GetNumber(args, "max-dev-deg", "5");
   s.hold_sec = GetNumber(args, "hold-sec", "0.5");
@@ -108,18 +111,18 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
 
 // ---------------------------------------------------------------- 로봇 연결과 출력
 // 두 대를 동시에 연결하고 상태를 읽어 시작 관절을 돌려준다
-control::DualJoints ConnectArms(Arm (&arm)[2]) {
+control::DualJoints ConnectArms(const io::Fr5Network& net, Arm (&arm)[2]) {
   for (int a = 0; a < 2; ++a) {
-    if (!arm[a].Connect(kIps[a])) throw std::runtime_error(std::string("연결 실패: ") + kIps[a]);
+    if (!arm[a].Connect(net.ip[a].c_str())) throw std::runtime_error("연결 실패: " + net.ip[a]);
   }
   std::this_thread::sleep_for(std::chrono::seconds(2));
   control::DualJoints seed;
   for (int a = 0; a < 2; ++a) {
     if (!arm[a].Read()) throw std::runtime_error("상태를 읽지 못했습니다");
-    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+    if (arm[a].Bad()) throw std::runtime_error("로봇 오류: " + net.ip[a]);
     seed[a] = arm[a].JointsRad();
-    std::printf("%s tool %d TCP z %.2f 그리퍼 motiondone %d\n", kIps[a], arm[a].state.tool, arm[a].state.tl_cur_pos[2],
-                arm[a].state.gripper_motiondone);
+    std::printf("%s %s tool %d TCP z %.2f 그리퍼 motiondone %d\n", kArmNames[a], net.ip[a].c_str(),
+                arm[a].state.tool, arm[a].state.tl_cur_pos[2], arm[a].state.gripper_motiondone);
   }
   return seed;
 }
@@ -252,8 +255,8 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     // 상태 읽기·점검
     for (int a = 0; a < 2 && why.empty(); ++a) {
       if (!arm[a].Read()) why = "상태 읽기 실패";
-      else if (arm[a].Bad()) why = std::string("로봇 오류 ") + kIps[a];
-      else if (!arm[a].HoldingPlate()) why = std::string("파지 풀림 ") + kIps[a];
+      else if (arm[a].Bad()) why = "로봇 오류 " + s.net.ip[a];
+      else if (!arm[a].HoldingPlate()) why = "파지 풀림 " + s.net.ip[a];
       else safety.OnFeedback(a, arm[a].JointsRad(), now);
     }
     if (!why.empty()) break;
@@ -302,7 +305,7 @@ int Run(int argc, char** argv) {
   const Settings s = MakeSettings(argv[1], args);
 
   Arm arm[2];
-  const control::DualJoints seed = ConnectArms(arm);
+  const control::DualJoints seed = ConnectArms(s.net, arm);
   const control::IkControllerConfig ik_cfg = CalibrateAndReport(seed);
   const bool start_ok = CheckIkPlan(s, control::IkController(ik_cfg), seed);
 
