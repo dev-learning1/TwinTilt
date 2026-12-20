@@ -52,14 +52,16 @@ endif()
 if(TWINTILT_BUILD_BOARD_POSE)
   # imgcodecs와 yaml-cpp는 저장해 둔 MuJoCo 영상과 정답 자세를 읽는 데 쓴다
   find_package(OpenCV 4 REQUIRED COMPONENTS imgcodecs)
-  add_executable(twintilt_board_pose_tests test_board_pose.cpp test_camera_calibration.cpp test_board_tilt.cpp)
+  add_executable(twintilt_board_pose_tests test_board_pose.cpp test_camera_calibration.cpp test_board_tilt.cpp test_camera_settings.cpp)
   target_link_libraries(twintilt_board_pose_tests
     PRIVATE twintilt_board_pose opencv_imgproc opencv_imgcodecs yaml-cpp twintilt_warnings GTest::gtest_main)
   target_compile_definitions(twintilt_board_pose_tests
     PRIVATE TWINTILT_BOARD_MARKERS_YAML="${PROJECT_SOURCE_DIR}/configs/board_markers.yaml"
+            TWINTILT_VISION_YAML="${PROJECT_SOURCE_DIR}/configs/vision.yaml"
             TWINTILT_BOARD_POSE_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/board_pose")
   gtest_discover_tests(twintilt_board_pose_tests)
 endif()
+
 
 # ONNX 정책 실행 시험 (ONNX Runtime 필요)
 if(TWINTILT_BUILD_POLICY)

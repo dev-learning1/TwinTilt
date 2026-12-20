@@ -32,16 +32,10 @@ BoardTilt TiltFromRotation(const Eigen::Matrix3d& r0, const Eigen::Matrix3d& r) 
 }
 
 BoardTiltCamera::BoardTiltCamera(const std::string& device, const CameraIntrinsics& intrinsics,
-                                 const BoardPoseConfig& markers, int reference_frames)
+                                 const BoardPoseConfig& markers, int reference_frames, const CameraSettings& camera)
     : estimator_(markers, intrinsics), reference_frames_(reference_frames) {
   if (reference_frames < 1) throw std::invalid_argument("reference_frames는 1 이상이어야 합니다");
-  cap_.open(device, cv::CAP_V4L2);
-  cap_.set(cv::CAP_PROP_FRAME_WIDTH, 848);
-  cap_.set(cv::CAP_PROP_FRAME_HEIGHT, 480);
-  cv::Mat probe;
-  if (!cap_.isOpened() || !cap_.read(probe) || probe.type() != CV_8UC3) {
-    throw std::runtime_error("카메라를 열지 못했습니다: " + device);
-  }
+  cap_ = OpenCamera(device, camera);
   thread_ = std::thread([this] { Run(); });
 }
 
