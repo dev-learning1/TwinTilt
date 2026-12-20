@@ -83,6 +83,12 @@ TEST(ImuTiltConfig, RejectsBadValues) {
   c = {};
   c.min_calibration_samples = 0;
   EXPECT_THROW(ImuTiltFilter{c}, std::invalid_argument);
+  // 표본이 1개면 앞뒤 절반 비교가 0÷0(NaN)이 되어 정지 검사를 조용히 통과하므로 받지 않는다
+  c = {};
+  c.min_calibration_samples = 1;
+  EXPECT_THROW(ImuTiltFilter{c}, std::invalid_argument);
+  c.min_calibration_samples = 2;
+  EXPECT_NO_THROW(ImuTiltFilter{c});
 }
 
 TEST(ImuTiltFilter, HasNoTiltBeforeCalibration) {

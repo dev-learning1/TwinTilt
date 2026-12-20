@@ -57,8 +57,9 @@ void ValidateImuTiltConfig(const ImuTiltConfig& config) {
   RequirePositiveFinite("max_dt_sec", config.max_dt_sec);
   RequirePositiveFinite("max_calibration_gyro_std_dps", config.max_calibration_gyro_std_dps);
   RequirePositiveFinite("max_calibration_drift_deg", config.max_calibration_drift_deg);
-  if (config.min_calibration_samples < 1) {
-    throw std::invalid_argument("min_calibration_samples는 1 이상이어야 합니다");
+  // 정지 검사가 표본을 앞뒤 절반으로 나누므로 절반마다 표본이 있으려면 2개 이상이어야 한다
+  if (config.min_calibration_samples < 2) {
+    throw std::invalid_argument("min_calibration_samples는 2 이상이어야 합니다");
   }
 }
 
@@ -98,8 +99,10 @@ void ImuTiltFilter::EndCalibration() {
   };
   const double drift_pitch = std::fabs(mean(cal_pitch_deg_, half, cal_pitch_deg_.size()) - mean(cal_pitch_deg_, 0, half));
   const double drift_roll = std::fabs(mean(cal_roll_deg_, half, cal_roll_deg_.size()) - mean(cal_roll_deg_, 0, half));
-  if (std::max(drift_pitch, drift_roll) > config_.max_calibration_drift_deg) {
-    throw std::runtime_error("IMU 영점 구간에서 기울기가 계속 변했습니다: 앞뒤 절반 평균 차이 " + std::to_string(std::max(drift_pitch, drift_roll)) +
+  const double drift_deg = std::max(drift_pitch, drift_roll);
+  // NaN이면 비교가 거짓이라 검사를 조용히 통과하므로 유한한지 먼저 본다
+  if (!std::isfinite(drift_deg) || drift_deg > config_.max_calibration_drift_deg) {
+    throw std::runtime_error("IMU 영점 구간에서 기울기가 계속 변했습니다: 앞뒤 절반 평균 차이 " + std::to_string(drift_deg) +
                              "° (한계 " + std::to_string(config_.max_calibration_drift_deg) + "°). 판이 아직 가라앉는 중일 수 있습니다");
   }
   gyro_bias_x_dps_ = sum_gx_ / n / config_.gyro_lsb_per_dps;
