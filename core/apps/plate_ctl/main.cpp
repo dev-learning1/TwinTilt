@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "arm.hpp"
+#include "seat.hpp"
 #include "twintilt/clock.hpp"
 
 using tilt_speed::Arm;
@@ -81,17 +82,10 @@ bool Refresh(Arm (&arm)[2]) {
 
 // 받침 높이 (TCP z [mm]). 인자로 주면 그 값, 아니면 saved_poses.yaml의 start
 std::array<double, 2> SeatHeights(const Args& args) {
-  std::array<double, 2> z{};
   const bool explicit_l = args.count("seat-z-l"), explicit_r = args.count("seat-z-r");
   if (explicit_l != explicit_r) throw std::invalid_argument("--seat-z-l과 --seat-z-r은 함께 줘야 합니다");
   if (explicit_l) return {GetNumber(args, "seat-z-l", "0"), GetNumber(args, "seat-z-r", "0")};
-  const YAML::Node start = YAML::LoadFile(Get(args, "poses", "configs/local/saved_poses.yaml"))["start"];
-  for (int a = 0; a < 2; ++a) {
-    const YAML::Node node = start[kIps[a]];
-    if (!node || !node["tcp"] || node["tcp"].size() < 3) throw std::runtime_error(std::string("start에 TCP가 없습니다: ") + kIps[a]);
-    z[a] = node["tcp"][2].as<double>();
-  }
-  return z;
+  return tilt_speed::LoadSeatHeights(Get(args, "poses", "configs/local/saved_poses.yaml"), kIps);
 }
 
 void PrintStatus(const Arm (&arm)[2], const std::array<double, 2>* seat) {
