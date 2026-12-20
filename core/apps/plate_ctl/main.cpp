@@ -8,6 +8,7 @@
 //   plate_ctl start --arm l|r [--vel 5] [--go 1]   # 출발 자세(saved_poses start)로 팔 하나를 관절 이동한다. --go 없이는 움직이지 않고 계획만 출력
 //   plate_ctl knots --dz-mm 30 --out k.csv  # 움직이지 않는다: dz 이동의 역기구학 구간점을 파일로 저장 (ROS 2 시험 클라이언트가 읽는다)
 //
+// 두 팔의 IP는 configs/real.yaml에서 읽는다 (PC별 값은 configs/local/real.yaml, --real-config로 다른 파일).
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z다 (--poses로 다른 파일, --seat-z-l/--seat-z-r로 값을 직접 준다).
 // release는 두 팔 TCP 높이가 받침 높이에서 --tol-mm(기본 1.0) 안일 때만 연다. 이 조건을 끄는 인자는 없다:
 // 판을 내려놓은 것을 확인하기 전에 열면 판이 떨어진다 (12.19에 50 mm 떨어짐).
@@ -30,13 +31,14 @@
 #include "arm.hpp"
 #include "seat.hpp"
 #include "twintilt/clock.hpp"
+#include "twintilt/io/real_config.hpp"
 
 using tilt_speed::Arm;
 
 namespace {
 
 constexpr double kPeriodSec = 0.008;                           // ServoJ 주기 (cmdT)
-const char* const kIps[2] = {"192.168.57.3", "192.168.57.2"};  // (arm_l, arm_r)
+std::array<std::string, 2> g_ip;  // 두 팔의 IP (arm_l, arm_r). 소스에 쓰지 않고 configs/real.yaml에서 읽는다 (CONVENTIONS.md 6.2절)
 const char* const kArmNames[2] = {"arm_l", "arm_r"};
 constexpr int kSegments = 10;             // 역기구학을 미리 풀어 두는 구간 수
 constexpr double kMaxStepDeg = 1.0;       // 구간 하나에서 관절이 바뀌어도 되는 최대 각도
@@ -67,7 +69,7 @@ void Sleep(double sec) { std::this_thread::sleep_for(std::chrono::duration<doubl
 // 두 팔을 연결하고 상태를 한 번 읽는다
 void Connect(Arm (&arm)[2]) {
   for (int a = 0; a < 2; ++a) {
-    if (!arm[a].Connect(kIps[a])) throw std::runtime_error(std::string("연결 실패: ") + kIps[a]);
+    if (!arm[a].Connect(g_ip[a].c_str())) throw std::runtime_error(std::string("연결 실패: ") + g_ip[a].c_str());
   }
   Sleep(2.0);
   for (int a = 0; a < 2; ++a) {
@@ -87,13 +89,13 @@ std::array<double, 2> SeatHeights(const Args& args) {
   const bool explicit_l = args.count("seat-z-l"), explicit_r = args.count("seat-z-r");
   if (explicit_l != explicit_r) throw std::invalid_argument("--seat-z-l과 --seat-z-r은 함께 줘야 합니다");
   if (explicit_l) return {GetNumber(args, "seat-z-l", "0"), GetNumber(args, "seat-z-r", "0")};
-  return tilt_speed::LoadSeatHeights(Get(args, "poses", "configs/local/saved_poses.yaml"), kIps[0], kIps[1]);
+  return tilt_speed::LoadSeatHeights(Get(args, "poses", "configs/local/saved_poses.yaml"), g_ip[0].c_str(), g_ip[1].c_str());
 }
 
 void PrintStatus(const Arm (&arm)[2], const std::array<double, 2>* seat) {
   for (int a = 0; a < 2; ++a) {
     const auto& s = arm[a].state;
-    std::printf("%s %s tool %d TCP [%.2f %.2f %.2f] 그리퍼 활성 %d 위치 %d motiondone %d 고장 %d | 오류 main %d sub %d 비상정지 %d 충돌 %d", kArmNames[a], kIps[a],
+    std::printf("%s %s tool %d TCP [%.2f %.2f %.2f] 그리퍼 활성 %d 위치 %d motiondone %d 고장 %d | 오류 main %d sub %d 비상정지 %d 충돌 %d", kArmNames[a], g_ip[a].c_str(),
                 static_cast<int>(s.tool), s.tl_cur_pos[0], s.tl_cur_pos[1], s.tl_cur_pos[2], static_cast<int>(s.gripper_active),
                 static_cast<int>(s.gripper_position), static_cast<int>(s.gripper_motiondone), static_cast<int>(s.gripper_fault), s.main_code,
                 s.sub_code, static_cast<int>(s.EmergencyStop), static_cast<int>(s.collisionState));
@@ -114,7 +116,7 @@ bool WaitFor(Arm& arm, double timeout_sec, const std::function<bool(const Arm&)>
 
 int Grip(Arm (&arm)[2]) {
   for (int a = 0; a < 2; ++a) {
-    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + g_ip[a].c_str());
     if (!arm[a].state.gripper_active) {  // 비활성이면 닫기 명령이 먹지 않는다 (12.19, 12.20)
       std::printf("%s 그리퍼 활성화\n", kArmNames[a]);
       if (arm[a].robot.ActGripper(1, 1) != 0) throw std::runtime_error("ActGripper 실패");
@@ -176,8 +178,8 @@ int Move(Arm (&arm)[2], const Args& args) {
   if (!std::isfinite(dz) || std::fabs(dz) < 0.5 || std::fabs(dz) > kMaxMoveMm) throw std::invalid_argument("--dz-mm은 0.5~40 mm (부호는 방향)");
   if (sec < 2.0 || sec > 30.0) throw std::invalid_argument("--sec은 2~30");
   for (int a = 0; a < 2; ++a) {
-    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
-    if (!arm[a].HoldingPlate()) throw std::runtime_error(std::string("판을 쥐고 있지 않습니다: ") + kIps[a]);
+    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + g_ip[a].c_str());
+    if (!arm[a].HoldingPlate()) throw std::runtime_error(std::string("판을 쥐고 있지 않습니다: ") + g_ip[a].c_str());
   }
   const Knots knots[2] = {SolveKnots(arm[0], dz), SolveKnots(arm[1], dz)};
   const double z0[2] = {arm[0].state.tl_cur_pos[2], arm[1].state.tl_cur_pos[2]};
@@ -199,8 +201,8 @@ int Move(Arm (&arm)[2], const Args& args) {
     const double s = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
     for (int a = 0; a < 2 && why.empty(); ++a) {
       if (!arm[a].Read()) why = "상태 읽기 실패";
-      else if (arm[a].Bad()) why = std::string("로봇 오류 ") + kIps[a];
-      else if (!arm[a].HoldingPlate()) why = std::string("파지 풀림 ") + kIps[a];
+      else if (arm[a].Bad()) why = std::string("로봇 오류 ") + g_ip[a].c_str();
+      else if (!arm[a].HoldingPlate()) why = std::string("파지 풀림 ") + g_ip[a].c_str();
     }
     if (why.empty()) {
       const double gap = std::fabs((arm[0].state.tl_cur_pos[2] - z0[0]) - (arm[1].state.tl_cur_pos[2] - z0[1]));
@@ -249,7 +251,7 @@ int WriteKnots(Arm (&arm)[2], const Args& args) {
   for (int a = 0; a < 2; ++a) {
     const Knots k = SolveKnots(arm[a], dz);
     for (int i = 0; i <= kSegments; ++i) {
-      std::fprintf(f, "%s,%s,%d", kArmNames[a], kIps[a], i);
+      std::fprintf(f, "%s,%s,%d", kArmNames[a], g_ip[a].c_str(), i);
       for (int j = 0; j < 6; ++j) std::fprintf(f, ",%.6f", k.joints_deg[i][j]);
       std::fprintf(f, ",%.3f\n", arm[a].state.tl_cur_pos[2] + dz * i / kSegments);
     }
@@ -271,9 +273,9 @@ int GoStart(Arm (&arm)[2], const Args& args) {
   if (vel < 1.0 || vel > 20.0) throw std::invalid_argument("--vel은 1~20 (%)");
   const bool go = Get(args, "go", "0") == "1";
 
-  const YAML::Node node = YAML::LoadFile(Get(args, "poses", "configs/local/saved_poses.yaml"))["start"][kIps[a]];
+  const YAML::Node node = YAML::LoadFile(Get(args, "poses", "configs/local/saved_poses.yaml"))["start"][g_ip[a].c_str()];
   if (!node || !node["joint_deg"] || node["joint_deg"].size() != 6 || !node["tcp"] || node["tcp"].size() < 3) {
-    throw std::runtime_error(std::string("start에 joint_deg·tcp가 없습니다: ") + kIps[a]);
+    throw std::runtime_error(std::string("start에 joint_deg·tcp가 없습니다: ") + g_ip[a].c_str());
   }
   double target[6];
   for (int j = 0; j < 6; ++j) target[j] = node["joint_deg"][j].as<double>();
@@ -294,10 +296,10 @@ int GoStart(Arm (&arm)[2], const Args& args) {
   }
   std::printf("], 현재 TCP [%.1f %.1f %.1f], 가장 큰 관절 차이 %.1f°\n", arm[a].state.tl_cur_pos[0], arm[a].state.tl_cur_pos[1], arm[a].state.tl_cur_pos[2], worst);
 
-  if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+  if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + g_ip[a].c_str());
   if (fk_err > 2.0) throw std::runtime_error("저장된 관절과 TCP가 맞지 않습니다. 이 자세는 쓰지 않습니다");
   for (int b = 0; b < 2; ++b) {
-    if (arm[b].HoldingPlate()) throw std::runtime_error(std::string("판을 쥐고 있습니다 (") + kIps[b] + "). 쥔 채로는 출발 자세로 보내지 않습니다");
+    if (arm[b].HoldingPlate()) throw std::runtime_error(std::string("판을 쥐고 있습니다 (") + g_ip[b].c_str() + "). 쥔 채로는 출발 자세로 보내지 않습니다");
   }
   if (!go) {
     std::printf("계획만 출력했습니다 (속도 %.0f%%). 움직이려면 --go 1을 주세요. 로봇은 움직이지 않았습니다\n", vel);
@@ -355,7 +357,7 @@ int PrintPose(Arm (&arm)[2], const Args& args) {
     for (int j = 6; j < 9; ++j) spread_tcp = std::max(spread_tcp, hi[a][j] - lo[a][j]);
     still = still && spread_joint <= 0.01 && spread_tcp <= 0.05;
     const auto& st = arm[a].state;
-    std::printf("\"%s\":\n  joint_deg: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tcp: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tool: %d\n  gripper_pos: %d  # motiondone %d, 오류 %d/%d\n", kIps[a],
+    std::printf("\"%s\":\n  joint_deg: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tcp: [%.2f, %.2f, %.2f, %.2f, %.2f, %.2f]\n  tool: %d\n  gripper_pos: %d  # motiondone %d, 오류 %d/%d\n", g_ip[a].c_str(),
                 mean[0], mean[1], mean[2], mean[3], mean[4], mean[5], mean[6], mean[7], mean[8], mean[9], mean[10], mean[11], static_cast<int>(st.tool),
                 static_cast<int>(st.gripper_position), static_cast<int>(st.gripper_motiondone), static_cast<int>(st.main_code), static_cast<int>(st.sub_code));
     std::printf("  # %d번 평균, 흩어짐: 관절 최대 %.3f°, TCP xyz 최대 %.3f mm, z %.3f mm\n", n, spread_joint, spread_tcp, hi[a][8] - lo[a][8]);
@@ -369,7 +371,7 @@ int Release(Arm (&arm)[2], const Args& args) {
   const double tol = GetNumber(args, "tol-mm", "1.0");
   if (tol <= 0.0 || tol > 3.0) throw std::invalid_argument("--tol-mm은 0 초과 3 이하");
   for (int a = 0; a < 2; ++a) {
-    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + g_ip[a].c_str());
     const double off = arm[a].state.tl_cur_pos[2] - seat[a];
     if (std::fabs(off) > tol) {
       std::fprintf(stderr, "열지 않습니다: %s 높이가 받침 높이에서 %+.2f mm 떨어져 있습니다 (허용 ±%.1f mm). 판을 먼저 내려놓으세요\n", kArmNames[a], off, tol);
@@ -393,6 +395,7 @@ int Run(int argc, char** argv) {
   if (argc < 2) throw std::invalid_argument("사용법: plate_ctl status|grip|move|release [--인자 값]");
   const std::string mode = argv[1];
   const Args args = ParseArgs(argc, argv);
+  g_ip = twintilt::io::LoadFr5Network(Get(args, "real-config", twintilt::io::DefaultRealConfigPath())).ip;
   if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose");
   Arm arm[2];
   Connect(arm);
