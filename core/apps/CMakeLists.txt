@@ -11,6 +11,10 @@ target_link_libraries(calib
           opencv_videoio opencv_highgui opencv_imgcodecs opencv_imgproc twintilt_warnings
 )
 
+# ball_replay: 저장한 영상(시뮬레이션 등)을 run_real과 같은 경로로 처리해 정답과 비교한다
+add_executable(ball_replay ball_replay/main.cpp)
+target_link_libraries(ball_replay PRIVATE twintilt_vision twintilt_board_pose yaml-cpp opencv_imgcodecs twintilt_warnings)
+
 # tilt_speed: 판 기울기 속도 시험 (12.23 ServoJ 시험). Fairino C++ SDK가 있어야 빌드한다.
 # -DFAIRINO_SDK_DIR=<폴더>로 넘긴다 (include/robot.h와 lib/libfairino.so.<버전>이 있는 폴더).
 # SDK는 리포에 넣지 않는다. 공식 ROS 2 드라이버(frcobot_ros2)의 fairino_hardware_*/libfairino를 쓰면 된다.
