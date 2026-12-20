@@ -3,6 +3,7 @@
 #include <Eigen/Core>
 #include <opencv2/core.hpp>
 #include <optional>
+#include <vector>
 
 namespace twintilt::vision {
 
@@ -49,6 +50,11 @@ class BallDetector {
   std::optional<BallDetection> Detect(const cv::Mat& bgr, cv::Rect roi = {},
                                       const std::optional<Eigen::Vector2d>& hint_px = std::nullopt);
 
+  // 크기·모양 검사를 통과한 후보를 모두 돌려준다 (순서 없음). 인자는 Detect와 같다.
+  // 고르는 일은 부르는 쪽이 한다 (BallTracker는 판 안에 있는 후보만 고른다).
+  // 돌려준 참조는 다음 Detect·DetectCandidates 호출 전까지 유효하다. 입력이 잘못되면 빈 목록
+  const std::vector<BallDetection>& DetectCandidates(const cv::Mat& bgr, cv::Rect roi = {});
+
   // 마지막 Detect의 이진 마스크 (ROI 크기). 색 범위를 맞출 때 확인용
   const cv::Mat& last_mask() const noexcept { return mask_; }
   const BallDetectorConfig& config() const noexcept { return config_; }
@@ -62,6 +68,7 @@ class BallDetector {
   cv::Mat labels_;
   cv::Mat stats_;
   cv::Mat centroids_;
+  std::vector<BallDetection> candidates_;
 };
 
 }  // namespace twintilt::vision

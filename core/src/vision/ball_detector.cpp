@@ -57,24 +57,36 @@ BallDetector::BallDetector(const BallDetectorConfig& config) : config_(config) {
   }
 }
 
-std::optional<BallDetection> BallDetector::Detect(const cv::Mat& bgr, cv::Rect roi,
-                                                  const std::optional<Eigen::Vector2d>& hint_px) {
-  if (bgr.empty() || bgr.type() != CV_8UC3) {
-    return std::nullopt;
-  }
+std::optional<BallDetection> BallDetector::Detect(const cv::Mat& bgr, cv::Rect roi, const std::optional<Eigen::Vector2d>& hint_px) {
   if (hint_px && !hint_px->allFinite()) {
     return std::nullopt;
+  }
+  // 점수가 작을수록 좋다: 힌트가 있으면 거리, 없으면 면적이 클수록
+  std::optional<BallDetection> best;
+  double best_score = std::numeric_limits<double>::infinity();
+  for (const BallDetection& candidate : DetectCandidates(bgr, roi)) {
+    const double score = hint_px ? (candidate.center_px - *hint_px).squaredNorm() : -static_cast<double>(candidate.area_px);
+    if (score < best_score) {
+      best_score = score;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+const std::vector<BallDetection>& BallDetector::DetectCandidates(const cv::Mat& bgr, cv::Rect roi) {
+  candidates_.clear();
+  if (bgr.empty() || bgr.type() != CV_8UC3) {
+    return candidates_;
   }
   const cv::Rect full(0, 0, bgr.cols, bgr.rows);
   roi = roi.area() > 0 ? (roi & full) : full;
   if (roi.area() == 0) {
-    return std::nullopt;
+    return candidates_;
   }
-
   try {
     cv::cvtColor(bgr(roi), hsv_, cv::COLOR_BGR2HSV);
-    cv::inRange(hsv_, cv::Scalar(config_.hue_min, config_.sat_min, config_.val_min),
-                cv::Scalar(config_.hue_max, 255, 255), mask_);
+    cv::inRange(hsv_, cv::Scalar(config_.hue_min, config_.sat_min, config_.val_min), cv::Scalar(config_.hue_max, 255, 255), mask_);
     if (!kernel_.empty()) {
       // 닫기: 반사광 때문에 생긴 공 안의 구멍을 메운다. 열기: 작은 점 노이즈를 지운다
       cv::morphologyEx(mask_, mask_, cv::MORPH_CLOSE, kernel_);
@@ -84,8 +96,6 @@ std::optional<BallDetection> BallDetector::Detect(const cv::Mat& bgr, cv::Rect r
 
     const double min_area = kPi * config_.min_radius_px * config_.min_radius_px;
     const double max_area = kPi * config_.max_radius_px * config_.max_radius_px;
-    std::optional<BallDetection> best;
-    double best_score = std::numeric_limits<double>::infinity();
     for (int i = 1; i < n; ++i) {  // 0은 배경
       const int area = stats_.at<int>(i, cv::CC_STAT_AREA);
       if (area < min_area || area > max_area) {
@@ -100,22 +110,15 @@ std::optional<BallDetection> BallDetector::Detect(const cv::Mat& bgr, cv::Rect r
         continue;
       }
       BallDetection candidate;
-      candidate.center_px = {centroids_.at<double>(i, 0) + roi.x,
-                             centroids_.at<double>(i, 1) + roi.y};
+      candidate.center_px = {centroids_.at<double>(i, 0) + roi.x, centroids_.at<double>(i, 1) + roi.y};
       candidate.area_px = area;
       candidate.radius_px = std::sqrt(area / kPi);
-      // 점수가 작을수록 좋다: 힌트가 있으면 거리, 없으면 면적이 클수록
-      const double score =
-          hint_px ? (candidate.center_px - *hint_px).squaredNorm() : -static_cast<double>(area);
-      if (score < best_score) {
-        best_score = score;
-        best = candidate;
-      }
+      candidates_.push_back(candidate);
     }
-    return best;
   } catch (const cv::Exception&) {
-    return std::nullopt;
+    candidates_.clear();
   }
+  return candidates_;
 }
 
 }  // namespace twintilt::vision

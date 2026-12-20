@@ -10,6 +10,7 @@
 
 #include "twintilt/vision/board_pose.hpp"
 #include "twintilt/vision/camera_calibration.hpp"
+#include "twintilt/vision/camera_settings.hpp"
 
 namespace twintilt::vision {
 
@@ -30,11 +31,11 @@ BoardTilt TiltFromRotation(const Eigen::Matrix3d& r0, const Eigen::Matrix3d& r);
 
 // 카메라를 열어 별도 스레드로 판 자세를 추정하고 기준 자세 대비 기울기를 계속 갱신한다.
 // 처음 reference_frames장의 평균을 기준 자세로 삼는다 (그동안 판은 가만히 있어야 한다).
-// 카메라를 열지 못하면 std::runtime_error
+// camera는 장치를 열 때 적용할 설정이다 (기본값은 해상도만 설정). 카메라를 열지 못하면 std::runtime_error
 class BoardTiltCamera {
  public:
   BoardTiltCamera(const std::string& device, const CameraIntrinsics& intrinsics, const BoardPoseConfig& markers,
-                  int reference_frames = 20);
+                  int reference_frames = 20, const CameraSettings& camera = {});
   ~BoardTiltCamera();
   BoardTiltCamera(const BoardTiltCamera&) = delete;
   BoardTiltCamera& operator=(const BoardTiltCamera&) = delete;

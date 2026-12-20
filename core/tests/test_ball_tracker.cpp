@@ -121,6 +121,57 @@ TEST(BallTracker, RecoversWhenBallJumps) {
   EXPECT_LT((e->pos_m - moved).norm(), 0.001);
 }
 
+// 판 밖의 큰 주황 물체(조명에 따라 주황으로 보이는 로봇 팔, 12.20 실측)는 처음부터 찾지 않는다
+TEST(BallTracker, IgnoresLargeOrangeObjectOutsideBoard) {
+  BallTracker tracker;
+  TopDownProjection proj;
+  cv::Mat img = Frame(proj, Eigen::Vector2d(0.02, 0.0));
+  DrawCircle(img, *proj.BoardToPixel({0.32, 0.0}), 45.0);      // 공보다 훨씬 크다
+  const FrameResult r = tracker.ProcessFrame(0.0, img, proj);  // 예측이 없어 판 영역 전체에서 찾는다
+  ASSERT_EQ(r.status, FrameResult::Status::kUpdated);
+  EXPECT_TRUE(r.searched_full_frame);
+  EXPECT_NEAR(r.board_m->x(), 0.02, 0.001);
+}
+
+// 판 영역 사각형 안이지만 공 중심이 판 경계(벽 + 여유 10 mm) 밖이면 버리고 칼만 필터에 넣지 않는다
+TEST(BallTracker, RejectsDetectionOutsideBoardLimit) {
+  BallTracker tracker;
+  TopDownProjection proj;
+  // x 한계: 0.300 / 2 - 0.020 + 0.010 = 0.140 m
+  const FrameResult r = tracker.ProcessFrame(0.0, Frame(proj, Eigen::Vector2d(0.147, 0.0)), proj);
+  EXPECT_EQ(r.status, FrameResult::Status::kOffBoard);
+  ASSERT_TRUE(r.board_m.has_value());
+  EXPECT_FALSE(r.update.has_value());
+  EXPECT_FALSE(tracker.Estimate(0.0).has_value());
+  // 벽에 붙은 공(중심 0.130)은 받아들인다
+  EXPECT_EQ(tracker.ProcessFrame(kFrameSec, Frame(proj, Eigen::Vector2d(0.130, 0.0)), proj).status, FrameResult::Status::kUpdated);
+}
+
+// 판 영역 사각형 안이지만 판 밖에 있는 더 큰 주황 물체보다, 판 안의 공을 고른다
+TEST(BallTracker, PrefersOnBoardBallOverLargerOffBoardBlob) {
+  BallTracker tracker;
+  TopDownProjection proj;
+  cv::Mat img = Frame(proj, Eigen::Vector2d(-0.05, 0.0));
+  DrawCircle(img, *proj.BoardToPixel({0.150, 0.0}), 24.0);  // 판 경계(0.140 m) 밖, 공(17.6 px)보다 크다
+  const FrameResult r = tracker.ProcessFrame(0.0, img, proj);
+  ASSERT_EQ(r.status, FrameResult::Status::kUpdated);
+  EXPECT_NEAR(r.board_m->x(), -0.05, 0.001);
+}
+
+// 예측이 판 밖으로 나가도(빠르게 벽에 부딪힘) 예측 영역은 판 영역 안으로 잘라서 찾는다
+TEST(BallTracker, ClipsPredictedAreaToBoard) {
+  BallTracker tracker;
+  TopDownProjection proj;
+  double t = 0.0;
+  // 오른쪽 벽으로 1 m/s로 굴러간다
+  for (int i = 0; i < 6; ++i, t += kFrameSec) tracker.ProcessFrame(t, Frame(proj, Eigen::Vector2d(0.03 + i * kFrameSec, 0.0)), proj);
+  cv::Mat img = Frame(proj, Eigen::Vector2d(0.12, 0.0));
+  DrawCircle(img, *proj.BoardToPixel({0.25, 0.0}), 20.0);  // 예측 영역 쪽 판 밖의 주황 물체
+  const FrameResult r = tracker.ProcessFrame(t, img, proj);
+  ASSERT_EQ(r.status, FrameResult::Status::kUpdated);
+  EXPECT_NEAR(r.board_m->x(), 0.12, 0.001);
+}
+
 TEST(BallTracker, ReportsProjectionFailure) {
   BallTracker tracker;
   TopDownProjection proj;
@@ -135,6 +186,12 @@ TEST(BallTracker, ReportsProjectionFailure) {
 TEST(BallTracker, ValidatesConfig) {
   BallTrackerConfig bad;
   bad.search_half_size_px = 0;
+  EXPECT_THROW(BallTracker{bad}, std::invalid_argument);
+  bad = {};
+  bad.board_size_m = {0.300, -0.293};
+  EXPECT_THROW(BallTracker{bad}, std::invalid_argument);
+  bad = {};
+  bad.ball_radius_m = 0.2;  // 판보다 큰 공
   EXPECT_THROW(BallTracker{bad}, std::invalid_argument);
   bad = {};
   bad.kalman.meas_noise_m = -1.0;

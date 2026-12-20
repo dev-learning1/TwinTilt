@@ -1,9 +1,10 @@
 // 카메라 보정 도구 (계획서 기능 13).
-//   calib capture --device <장치> --out <폴더>
+//   calib capture --device <장치> --out <폴더> [--vision configs/vision.yaml]
 //   calib solve   --images <폴더> --out calib_d435.json
-//   calib check   --device <장치> --intrinsics calib_d435.json [--markers
-//   configs/board_markers.yaml] [--maze configs/mazes/real.yaml]
+//   calib check   --device <장치> --intrinsics calib_d435.json [--markers configs/board_markers.yaml] [--maze configs/mazes/real.yaml] [--vision configs/vision.yaml]
 // capture·check 창에서 q를 누르면 끝난다. capture는 s를 누르면 지금 장면을 저장한다.
+// 카메라 설정(fps·화이트밸런스·노출)은 --vision 파일의 camera 절을 따른다.
+// check는 run_real과 같은 BallTracker로 공을 찾는다 (판 영역 안만 찾고 판 밖 검출은 버림).
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -20,9 +21,10 @@
 #include <string>
 #include <vector>
 
-#include "twintilt/vision/ball_detector.hpp"
+#include "twintilt/vision/ball_tracker.hpp"
 #include "twintilt/vision/board_pose.hpp"
 #include "twintilt/vision/camera_calibration.hpp"
+#include "twintilt/vision/camera_settings.hpp"
 
 namespace fs = std::filesystem;
 using namespace twintilt::vision;
@@ -57,18 +59,14 @@ BoardSpec LoadBoardSpec(const std::string& maze_path) {
   return {{size[0], size[1]}, radius};
 }
 
-// 장치 번호는 컴퓨터마다 달라 인자로 받는다 (CONVENTIONS.md 6.2절)
-cv::VideoCapture OpenCamera(const std::string& device) {
-  cv::VideoCapture camera(device, cv::CAP_V4L2);
-  camera.set(cv::CAP_PROP_FRAME_WIDTH, kWidth);
-  camera.set(cv::CAP_PROP_FRAME_HEIGHT, kHeight);
-  cv::Mat frame;
-  if (!camera.isOpened() || !camera.read(frame) || frame.type() != CV_8UC3) {
-    throw std::runtime_error("컬러 영상을 읽지 못했습니다: " + device);
-  }
-  if (frame.cols != kWidth || frame.rows != kHeight) {
-    throw std::runtime_error("카메라가 848x480을 지원하지 않습니다: " + device);
-  }
+// 장치 번호는 컴퓨터마다 달라 인자로 받는다 (CONVENTIONS.md 6.2절). 카메라 설정은 vision.yaml에서 읽는다
+cv::VideoCapture OpenCameraFromArgs(const Args& args) {
+  const std::string vision = args.count("vision") ? args.at("vision") : "configs/vision.yaml";
+  const CameraSettings settings = LoadCameraSettings(vision);
+  if (settings.width != kWidth || settings.height != kHeight) throw std::invalid_argument("camera 해상도는 848x480이어야 합니다: " + vision);
+  cv::VideoCapture camera = OpenCamera(Require(args, "device"), settings);
+  std::printf("카메라: %s\n", DescribeCamera(camera).c_str());
+  std::fflush(stdout);
   return camera;
 }
 
@@ -96,7 +94,7 @@ void DrawBar(cv::Mat& image, int line, const char* name, double value) {
 int Capture(const Args& args) {
   const fs::path out = Require(args, "out");
   fs::create_directories(out);
-  cv::VideoCapture camera = OpenCamera(Require(args, "device"));
+  cv::VideoCapture camera = OpenCameraFromArgs(args);
   const CharucoBoardConfig board;
   std::vector<ViewStats> saved;
   std::optional<ViewStats> previous;
@@ -183,8 +181,11 @@ int Check(const Args& args) {
   const BoardSpec board_spec = LoadBoardSpec(
       args.count("maze") ? args.at("maze") : "configs/mazes/real.yaml");
   PinholeBoardProjection projection(calibration.camera, board_spec.ball_radius_m);
-  BallDetector detector;
-  cv::VideoCapture camera = OpenCamera(Require(args, "device"));
+  BallTrackerConfig tracker_config;
+  tracker_config.board_size_m = board_spec.size_m;
+  tracker_config.ball_radius_m = board_spec.ball_radius_m;
+  BallTracker tracker(tracker_config);
+  cv::VideoCapture camera = OpenCameraFromArgs(args);
   const auto start = std::chrono::steady_clock::now();
   cv::Mat frame;
   int frames = 0;
@@ -200,19 +201,13 @@ int Check(const Args& args) {
       std::snprintf(text, sizeof(text), "markers %d  rmse %.2fpx%s", pose->marker_count,
                     pose->reproj_rmse_px, pose->held ? "  HELD" : "");
       status = text;
-      if (const auto ball = detector.Detect(frame)) {
-        const auto xy = projection.PixelToBoard(ball->center_px);
-        if (xy && IsBallOnBoard(*xy, board_spec.size_m, board_spec.ball_radius_m)) {
-          std::snprintf(text, sizeof(text), "ball x %+.1f mm  y %+.1f mm", xy->x() * 1000.0,
-                        xy->y() * 1000.0);
-          ball_text = text;
-          cv::circle(shown,
-                     cv::Point(static_cast<int>(ball->center_px.x()),
-                               static_cast<int>(ball->center_px.y())),
-                     4, {0, 0, 0}, -1);
-        } else {
-          ball_text = "off board (ignored)";
-        }
+      const FrameResult r = tracker.ProcessFrame(t, frame, projection);
+      if (r.status == FrameResult::Status::kUpdated) {
+        std::snprintf(text, sizeof(text), "ball x %+.1f mm  y %+.1f mm", r.board_m->x() * 1000.0, r.board_m->y() * 1000.0);
+        ball_text = text;
+        cv::circle(shown, cv::Point(static_cast<int>(r.detection->center_px.x()), static_cast<int>(r.detection->center_px.y())), 4, {0, 0, 0}, -1);
+      } else if (r.status == FrameResult::Status::kOffBoard) {
+        ball_text = "off board (ignored)";
       }
     }
     Label(shown, 0, status);
@@ -231,9 +226,9 @@ int Check(const Args& args) {
 
 int main(int argc, char** argv) {
   const char* usage =
-      "사용법: calib capture --device <장치> --out <폴더>\n"
+      "사용법: calib capture --device <장치> --out <폴더> [--vision <yaml>]\n"
       "        calib solve --images <폴더> --out calib_d435.json\n"
-      "        calib check --device <장치> --intrinsics <json> [--markers <yaml>] [--maze <yaml>]\n";
+      "        calib check --device <장치> --intrinsics <json> [--markers <yaml>] [--maze <yaml>] [--vision <yaml>]\n";
   try {
     if (argc < 2 || argc % 2 != 0) {
       std::fputs(usage, stderr);
