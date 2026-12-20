@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace twintilt::sensing {
 
@@ -32,6 +33,11 @@ struct ImuTiltConfig {
   double max_dt_sec = 0.1;
   // 영점 측정에 필요한 최소 샘플 수
   int min_calibration_samples = 50;
+  // 영점 구간이 가만했는지 검사하는 한계. 넘으면 EndCalibration이 std::runtime_error를 던진다.
+  // 12.20 정지 상태 실측(받침 위·쥠·든 상태 7구간): 자이로 표준편차 1.3~1.8 LSB(0.1 dps),
+  // 2초 구간 앞뒤 절반의 가속도 각도 평균 차이 보통 0.04° 안쪽, 판을 든 직후 최대 0.2~0.28°
+  double max_calibration_gyro_std_dps = 0.5;
+  double max_calibration_drift_deg = 0.15;
 };
 
 // 설정값이 올바른지 확인한다. 아니면 std::invalid_argument를 던진다
@@ -52,7 +58,9 @@ class ImuTiltFilter {
   explicit ImuTiltFilter(const ImuTiltConfig& config = {});
 
   // 영점 측정: 판이 가만히 있는 동안 BeginCalibration → Update 여러 번 → EndCalibration.
-  // 자이로 편향과 기울기 0의 가속도 방향을 이 구간 평균으로 정한다. 샘플이 모자라면 std::runtime_error
+  // 자이로 편향과 기울기 0의 가속도 방향을 이 구간 평균으로 정한다.
+  // 샘플이 모자라거나 구간이 가만하지 않았으면(자이로가 흔들렸거나 구간 앞뒤 가속도 각도가 어긋남) std::runtime_error.
+  // 영점은 판을 쥐고 든 상태에서 잰다: 받침 위 영점은 들었다 내리면 pitch 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀐다
   void BeginCalibration();
   void EndCalibration();
 
@@ -69,6 +77,8 @@ class ImuTiltFilter {
   bool calibrated_ = false;
   // 영점 측정 중 합
   double sum_ax_ = 0.0, sum_ay_ = 0.0, sum_az_ = 0.0, sum_gx_ = 0.0, sum_gy_ = 0.0;
+  double sum_gx2_ = 0.0, sum_gy2_ = 0.0;           // 자이로 제곱합 (표준편차용)
+  std::vector<double> cal_pitch_deg_, cal_roll_deg_;  // 샘플마다의 가속도 각도 (앞뒤 절반 비교용)
   int n_calibration_ = 0;
   // 영점
   double gyro_bias_x_dps_ = 0.0, gyro_bias_y_dps_ = 0.0;

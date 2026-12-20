@@ -110,6 +110,56 @@ TEST(ImuTiltFilter, CalibrationNeedsEnoughSamples) {
   EXPECT_FALSE(f.Calibrated());
 }
 
+TEST(ImuTiltFilter, CalibrationRejectsAMovingBoard) {
+  // 영점 구간에 판이 흔들리면(자이로가 ±3 dps로 오감) 영점을 만들지 않는다
+  ImuTiltFilter f;
+  f.BeginCalibration();
+  for (int i = 0; i < 200; ++i) {
+    const double rate = (i % 2 == 0) ? 3.0 : -3.0;
+    f.Update(MakeSample(static_cast<uint32_t>(i * 10000), 0.0, 0.0, rate, rate));
+  }
+  EXPECT_THROW(f.EndCalibration(), std::runtime_error);
+  EXPECT_FALSE(f.Calibrated());
+  EXPECT_FALSE(f.Tilt().has_value());
+}
+
+TEST(ImuTiltFilter, CalibrationRejectsABoardStillSettling) {
+  // 판이 천천히 한쪽으로 기우는 중이면(2초 동안 0.5°) 자이로는 조용해도 영점으로 쓰지 않는다
+  ImuTiltFilter f;
+  f.BeginCalibration();
+  for (int i = 0; i < 200; ++i) f.Update(MakeSample(static_cast<uint32_t>(i * 10000), 0.5 * i / 200.0, 0.0));
+  EXPECT_THROW(f.EndCalibration(), std::runtime_error);
+  EXPECT_FALSE(f.Calibrated());
+}
+
+TEST(ImuTiltFilter, CalibrationAcceptsRealisticSensorNoise) {
+  // 12.20 정지 상태 실측 수준의 잡음(가속도 각도 0.1°, 자이로 1.5 LSB)과 편향이 있어도 통과한다
+  ImuTiltFilter f;
+  f.BeginCalibration();
+  unsigned state = 12345;
+  const auto noise = [&state]() {  // -1..1 균일, 고정 시드
+    state = state * 1664525u + 1013904223u;
+    return (static_cast<double>(state >> 8) / static_cast<double>(1u << 24)) * 2.0 - 1.0;
+  };
+  for (int i = 0; i < 200; ++i) {
+    ImuSample s = MakeSample(static_cast<uint32_t>(i * 10000), -2.1 + 0.17 * noise(), 0.7 + 0.17 * noise());
+    s.gx += static_cast<int32_t>(std::lround(2.6 * noise())) - 2;  // 편향 -2 LSB
+    s.gy += static_cast<int32_t>(std::lround(2.6 * noise())) + 15;
+    f.Update(s);
+  }
+  EXPECT_NO_THROW(f.EndCalibration());
+  EXPECT_TRUE(f.Calibrated());
+}
+
+TEST(ImuTiltConfig, RejectsBadCalibrationLimits) {
+  ImuTiltConfig c;
+  c.max_calibration_gyro_std_dps = 0.0;
+  EXPECT_THROW(twintilt::sensing::ValidateImuTiltConfig(c), std::invalid_argument);
+  c = ImuTiltConfig{};
+  c.max_calibration_drift_deg = -1.0;
+  EXPECT_THROW(twintilt::sensing::ValidateImuTiltConfig(c), std::invalid_argument);
+}
+
 TEST(ImuTiltFilter, RestingAtAnOffsetReadsZero) {
   // 판이 수평이 아니어도(센서가 비스듬히 붙어도) 영점을 잰 자세가 기울기 0이다
   ImuTiltFilter f = Calibrated(-2.1, 0.5);

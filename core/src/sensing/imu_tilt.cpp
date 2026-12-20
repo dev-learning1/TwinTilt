@@ -1,5 +1,6 @@
 #include "twintilt/sensing/imu_tilt.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -54,6 +55,8 @@ void ValidateImuTiltConfig(const ImuTiltConfig& config) {
   RequirePositiveFinite("tau_sec", config.tau_sec);
   RequirePositiveFinite("gyro_lsb_per_dps", config.gyro_lsb_per_dps);
   RequirePositiveFinite("max_dt_sec", config.max_dt_sec);
+  RequirePositiveFinite("max_calibration_gyro_std_dps", config.max_calibration_gyro_std_dps);
+  RequirePositiveFinite("max_calibration_drift_deg", config.max_calibration_drift_deg);
   if (config.min_calibration_samples < 1) {
     throw std::invalid_argument("min_calibration_samples는 1 이상이어야 합니다");
   }
@@ -66,6 +69,9 @@ void ImuTiltFilter::BeginCalibration() {
   calibrated_ = false;
   has_state_ = false;
   sum_ax_ = sum_ay_ = sum_az_ = sum_gx_ = sum_gy_ = 0.0;
+  sum_gx2_ = sum_gy2_ = 0.0;
+  cal_pitch_deg_.clear();
+  cal_roll_deg_.clear();
   n_calibration_ = 0;
 }
 
@@ -77,6 +83,25 @@ void ImuTiltFilter::EndCalibration() {
                              std::to_string(config_.min_calibration_samples) + "개)");
   }
   const double n = n_calibration_;
+  // 가만했는지 검사한다. 통과하지 못하면 영점을 바꾸지 않는다 (예외 뒤에도 영점이 없는 상태로 남는다)
+  const double gx_std_dps = std::sqrt(std::max(0.0, sum_gx2_ / n - (sum_gx_ / n) * (sum_gx_ / n))) / config_.gyro_lsb_per_dps;
+  const double gy_std_dps = std::sqrt(std::max(0.0, sum_gy2_ / n - (sum_gy_ / n) * (sum_gy_ / n))) / config_.gyro_lsb_per_dps;
+  if (std::max(gx_std_dps, gy_std_dps) > config_.max_calibration_gyro_std_dps) {
+    throw std::runtime_error("IMU 영점 구간에서 판이 움직였습니다: 자이로 표준편차 " + std::to_string(std::max(gx_std_dps, gy_std_dps)) +
+                             " dps (한계 " + std::to_string(config_.max_calibration_gyro_std_dps) + " dps)");
+  }
+  const size_t half = cal_pitch_deg_.size() / 2;
+  const auto mean = [](const std::vector<double>& v, size_t from, size_t to) {
+    double sum = 0.0;
+    for (size_t i = from; i < to; ++i) sum += v[i];
+    return sum / static_cast<double>(to - from);
+  };
+  const double drift_pitch = std::fabs(mean(cal_pitch_deg_, half, cal_pitch_deg_.size()) - mean(cal_pitch_deg_, 0, half));
+  const double drift_roll = std::fabs(mean(cal_roll_deg_, half, cal_roll_deg_.size()) - mean(cal_roll_deg_, 0, half));
+  if (std::max(drift_pitch, drift_roll) > config_.max_calibration_drift_deg) {
+    throw std::runtime_error("IMU 영점 구간에서 기울기가 계속 변했습니다: 앞뒤 절반 평균 차이 " + std::to_string(std::max(drift_pitch, drift_roll)) +
+                             "° (한계 " + std::to_string(config_.max_calibration_drift_deg) + "°). 판이 아직 가라앉는 중일 수 있습니다");
+  }
   gyro_bias_x_dps_ = sum_gx_ / n / config_.gyro_lsb_per_dps;
   gyro_bias_y_dps_ = sum_gy_ / n / config_.gyro_lsb_per_dps;
   zero_pitch_deg_ = AccelPitchDeg(sum_ax_ / n, sum_az_ / n);
@@ -94,6 +119,10 @@ void ImuTiltFilter::Update(const ImuSample& s) {
     sum_az_ += s.az;
     sum_gx_ += s.gx;
     sum_gy_ += s.gy;
+    sum_gx2_ += static_cast<double>(s.gx) * s.gx;
+    sum_gy2_ += static_cast<double>(s.gy) * s.gy;
+    cal_pitch_deg_.push_back(AccelPitchDeg(s.ax, s.az));
+    cal_roll_deg_.push_back(AccelRollDeg(s.ay, s.az));
     ++n_calibration_;
     return;
   }
