@@ -9,6 +9,15 @@
 //   max_gap_us  지난 줄 이후 IMU 갱신 사이의 가장 긴 간격 [us]. 보드 안 필터는 이 간격으로 적분하므로
 //               크게 튀면(수 ms 이상) 각도가 튄다. 각도가 튀는 원인을 가리는 진단용이다
 //
+// 지연 측정용 에코: PC가 "P<번호>\n"을 보내면 보드가 "P<번호>\t<받은 시각 us>\t<보낼 시각 us>\r\n"을 한 줄 돌려준다.
+// 시각은 위 t_us와 같은 보드 시계다. PC는 왕복 시간 - (보낼 - 받은)을 반으로 나눠 USB 한쪽 방향 지연을 얻고,
+// 보드와 PC 시계의 어긋남(offset)도 구한다. 줄 형식이 다른(P로 시작) 줄이라 센서 줄 파서는 버린다.
+//
+// 필터 지연 측정용 설정 명령: "F<자이로><가속도>\n" (숫자 한 자리씩). 센서 내부 저역통과 필터 대역폭을 바꾸고
+// "F<자이로><가속도>\t<자이로 설정 레지스터>\t<가속도 설정 레지스터>\r\n"로 읽어 되돌려 준다 (쓴 값이 맞는지 확인용).
+//   자이로 0=12100 Hz(필터 끔) 1=360 2=200 3=51(기본) 4=24      가속도 0=1210 Hz(필터 끔) 1=470 2=246 3=50(기본) 4=24
+// 설정은 보드를 다시 켜면 기본(33)으로 돌아간다.
+//
 // 켜진 뒤 5초 안에 자이로 영점을 잰다. 그동안 판을 움직이지 말 것.
 #include <IMU.h>
 #include <math.h>
@@ -25,10 +34,68 @@ void setup() {
   pinMode(13, OUTPUT);
 }
 
+// 센서 레지스터 직접 읽기·쓰기 (라이브러리 함수는 private이라 같은 순서로 직접 한다: 뱅크 선택 후 접근)
+static void SelectBank(uint8_t bank) {
+  digitalWrite(BDPIN_SPI_CS_IMU, LOW);
+  SPI_IMU.transfer(ICM20648_REG_BANK_SEL);
+  SPI_IMU.transfer(bank << 4);
+  digitalWrite(BDPIN_SPI_CS_IMU, HIGH);
+}
+static void WriteReg(uint16_t addr, uint8_t value) {
+  SelectBank(addr >> 7);
+  digitalWrite(BDPIN_SPI_CS_IMU, LOW);
+  SPI_IMU.transfer((uint8_t)(addr & 0x7F));
+  SPI_IMU.transfer(value);
+  digitalWrite(BDPIN_SPI_CS_IMU, HIGH);
+}
+static uint8_t ReadReg(uint16_t addr) {
+  SelectBank(addr >> 7);
+  digitalWrite(BDPIN_SPI_CS_IMU, LOW);
+  SPI_IMU.transfer((uint8_t)(0x80 | (addr & 0x7F)));
+  uint8_t value = SPI_IMU.transfer((uint8_t)0);
+  digitalWrite(BDPIN_SPI_CS_IMU, HIGH);
+  return value;
+}
+static const uint8_t GYRO_BW[5] = {ICM20648_GYRO_BW_12100HZ, ICM20648_GYRO_BW_360HZ, ICM20648_GYRO_BW_200HZ,
+                                   ICM20648_GYRO_BW_51HZ, ICM20648_GYRO_BW_24HZ};
+static const uint8_t ACC_BW[5] = {ICM20648_ACCEL_BW_1210HZ, ICM20648_ACCEL_BW_470HZ, ICM20648_ACCEL_BW_246HZ,
+                                  ICM20648_ACCEL_BW_50HZ, ICM20648_ACCEL_BW_24HZ};
+
+// PC가 보낸 에코 요청을 읽고, 한 줄이 끝나면 바로 답한다
+static void HandleEcho() {
+  static char cmd[24];
+  static uint8_t n = 0;
+  while (Serial.available() > 0) {
+    int c = Serial.read();
+    uint32_t t_rx = micros();
+    if (c == '\n') {
+      cmd[n] = 0;
+      if (n > 0 && cmd[0] == 'P') {
+        char out[64];
+        uint32_t t_tx = micros();
+        int m = snprintf(out, sizeof(out), "%s\t%lu\t%lu\r\n", cmd, (unsigned long)t_rx, (unsigned long)t_tx);
+        if (m > 0) Serial.write((const uint8_t*)out, m);
+      }
+      if (n == 3 && cmd[0] == 'F' && cmd[1] >= '0' && cmd[1] <= '4' && cmd[2] >= '0' && cmd[2] <= '4') {
+        WriteReg(ICM20648_REG_GYRO_CONFIG_1, ICM20648_GYRO_FULLSCALE_2000DPS | GYRO_BW[cmd[1] - '0']);
+        WriteReg(ICM20648_REG_ACCEL_CONFIG, ICM20648_ACCEL_FULLSCALE_2G | ACC_BW[cmd[2] - '0']);
+        char out[48];
+        int m = snprintf(out, sizeof(out), "%s\t%u\t%u\r\n", cmd, (unsigned)ReadReg(ICM20648_REG_GYRO_CONFIG_1),
+                         (unsigned)ReadReg(ICM20648_REG_ACCEL_CONFIG));
+        if (m > 0) Serial.write((const uint8_t*)out, m);
+      }
+      n = 0;
+    } else if (c != '\r' && n < sizeof(cmd) - 1) {
+      cmd[n++] = (char)c;
+    }
+  }
+}
+
 void loop() {
   static uint32_t t_print = 0, t_led = 0, t_prev_update = 0, max_gap = 0;
   static uint8_t led = 0;
 
+  HandleEcho();
   if (IMU.update() > 0) {
     uint32_t now = micros();
     if (t_prev_update != 0) {

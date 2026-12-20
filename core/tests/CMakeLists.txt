@@ -38,6 +38,16 @@ if(TWINTILT_BUILD_VISION)
   gtest_discover_tests(twintilt_vision_tests)
 endif()
 
+# 실제 로봇 설정 읽기 시험
+if(TARGET twintilt_real_config)
+  add_executable(twintilt_real_config_tests test_real_config.cpp)
+  target_link_libraries(twintilt_real_config_tests
+    PRIVATE twintilt_real_config twintilt_warnings GTest::gtest_main)
+  target_compile_definitions(twintilt_real_config_tests
+    PRIVATE TWINTILT_REAL_YAML="${PROJECT_SOURCE_DIR}/configs/real.yaml")
+  gtest_discover_tests(twintilt_real_config_tests)
+endif()
+
 # ArUco 판 자세 시험
 if(TWINTILT_BUILD_BOARD_POSE)
   # imgcodecs와 yaml-cpp는 저장해 둔 MuJoCo 영상과 정답 자세를 읽는 데 쓴다

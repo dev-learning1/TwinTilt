@@ -6,7 +6,10 @@
 
 namespace twintilt::control {
 
-enum class TiltAxis { kPitch = 0, kRoll = 1 };
+enum class TiltAxis {
+  kPitch = 0,
+  kRoll = 1
+};
 
 // 기울기 시험 한 항목: 한 축을 0 → +진폭 → 0 → -진폭 → 0으로 일정한 속도로 움직인다
 struct ProfileSegment {

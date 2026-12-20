@@ -6,6 +6,7 @@
 //                 [--markers configs/board_markers.yaml] [--udp] [--hold-sec 0.5] [--max-tilt-deg 6]
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2] [--imu-min-lift-mm 20] [--poses 파일 | --seat-z-l N --seat-z-r N]]
+//   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
 //
 // --imu의 영점은 판을 쥐고 받침에서 --imu-min-lift-mm 이상 든 상태에서만 잰다 (아니면 영점을 잡지 않고 거부한다).
 // 받침 위 영점은 들었다 내리면 pitch가 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀌기 때문이다 (docs/troubleshooting TS-HW-03).
@@ -35,6 +36,7 @@
 #include "twintilt/control/safety.hpp"
 #include "twintilt/control/tilt_profile.hpp"
 #include "twintilt/io/csv_log.hpp"
+#include "twintilt/io/real_config.hpp"
 #include "twintilt/sensing/imu_serial.hpp"
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
@@ -44,8 +46,7 @@ using tilt_speed::Arm;
 
 namespace {
 
-constexpr double kPeriodSec = 0.008;                           // ServoJ 주기 (cmdT)
-const char* const kIps[2] = {"192.168.57.3", "192.168.57.2"};  // (arm_l, arm_r)
+constexpr double kPeriodSec = 0.008;  // ServoJ 주기 (cmdT)
 const char* const kArmNames[2] = {"arm_l", "arm_r"};
 
 constexpr double RadToDeg(double r) { return r * 180.0 / kPi; }
@@ -86,6 +87,7 @@ struct Settings {
   double hold_sec = 0.5;
   std::vector<control::ProfileSegment> profile;
   control::SafetyConfig safety;
+  io::Fr5Network net;  // 두 팔의 IP (arm_l, arm_r). 소스에 쓰지 않고 configs/real.yaml에서 읽는다
 };
 
 Settings MakeSettings(const std::string& mode, const Args& args) {
@@ -93,6 +95,7 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   s.go = mode == "go";
   if (!s.go && mode != "plan") throw std::invalid_argument("모드는 plan 또는 go");
   s.comm = args.count("udp") ? 1 : 0;
+  s.net = io::LoadFr5Network(Get(args, "real-config", io::DefaultRealConfigPath()));
   s.max_tilt_deg = GetNumber(args, "max-tilt-deg", "6");
   s.max_dev_deg = GetNumber(args, "max-dev-deg", "5");
   s.hold_sec = GetNumber(args, "hold-sec", "0.5");
@@ -114,18 +117,18 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
 
 // ---------------------------------------------------------------- 로봇 연결과 출력
 // 두 대를 동시에 연결하고 상태를 읽어 시작 관절을 돌려준다
-control::DualJoints ConnectArms(Arm (&arm)[2]) {
+control::DualJoints ConnectArms(const io::Fr5Network& net, Arm (&arm)[2]) {
   for (int a = 0; a < 2; ++a) {
-    if (!arm[a].Connect(kIps[a])) throw std::runtime_error(std::string("연결 실패: ") + kIps[a]);
+    if (!arm[a].Connect(net.ip[a].c_str())) throw std::runtime_error("연결 실패: " + net.ip[a]);
   }
   std::this_thread::sleep_for(std::chrono::seconds(2));
   control::DualJoints seed;
   for (int a = 0; a < 2; ++a) {
     if (!arm[a].Read()) throw std::runtime_error("상태를 읽지 못했습니다");
-    if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + kIps[a]);
+    if (arm[a].Bad()) throw std::runtime_error("로봇 오류: " + net.ip[a]);
     seed[a] = arm[a].JointsRad();
-    std::printf("%s tool %d TCP z %.2f 그리퍼 motiondone %d\n", kIps[a], arm[a].state.tool, arm[a].state.tl_cur_pos[2],
-                arm[a].state.gripper_motiondone);
+    std::printf("%s %s tool %d TCP z %.2f 그리퍼 motiondone %d\n", kArmNames[a], net.ip[a].c_str(),
+                arm[a].state.tool, arm[a].state.tl_cur_pos[2], arm[a].state.gripper_motiondone);
   }
   return seed;
 }
@@ -189,7 +192,7 @@ std::unique_ptr<vision::BoardTiltCamera> OpenCamera(const Args& args) {
 
 // 영점은 판을 든 높이에서만 잰다. 받침에서 min_lift_mm 이상 올라와 있지 않으면 std::runtime_error.
 // 받침 높이는 --seat-z-l/--seat-z-r로 직접 주거나, 아니면 --poses(기본 configs/local/saved_poses.yaml)의 start에서 읽는다
-void RequireLifted(const Args& args, Arm (&arm)[2], double min_lift_mm) {
+void RequireLifted(const Args& args, const io::Fr5Network& net, Arm (&arm)[2], double min_lift_mm) {
   std::array<double, 2> seat{};
   const bool has_l = args.count("seat-z-l"), has_r = args.count("seat-z-r");
   if (has_l != has_r) throw std::invalid_argument("--seat-z-l과 --seat-z-r은 함께 줘야 합니다");
@@ -198,7 +201,7 @@ void RequireLifted(const Args& args, Arm (&arm)[2], double min_lift_mm) {
   } else {
     const std::string poses = Get(args, "poses", "configs/local/saved_poses.yaml");
     try {
-      seat = tilt_speed::LoadSeatHeights(poses, kIps);
+      seat = tilt_speed::LoadSeatHeights(poses, net.ip[0], net.ip[1]);
     } catch (const std::exception& e) {
       throw std::runtime_error("받침 높이를 읽지 못했습니다 (" + poses + "): " + e.what() + ". --seat-z-l/--seat-z-r로 직접 주세요");
     }
@@ -215,9 +218,9 @@ void RequireLifted(const Args& args, Arm (&arm)[2], double min_lift_mm) {
 }
 
 // --imu가 없으면 nullptr. 있으면 열고, 판을 든 채 로봇이 서 있는 동안 영점을 잰다
-std::unique_ptr<sensing::ImuSerialReader> OpenImu(const Args& args, Arm (&arm)[2]) {
+std::unique_ptr<sensing::ImuSerialReader> OpenImu(const Args& args, const io::Fr5Network& net, Arm (&arm)[2]) {
   if (!args.count("imu")) return nullptr;
-  RequireLifted(args, arm, GetNumber(args, "imu-min-lift-mm", "20"));
+  RequireLifted(args, net, arm, GetNumber(args, "imu-min-lift-mm", "20"));
   auto imu = std::make_unique<sensing::ImuSerialReader>(Get(args, "imu", "/dev/ttyACM0"));
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
   if (imu->Latest().lines < 20) throw std::runtime_error("IMU 값이 들어오지 않습니다 (--imu 포트 확인, 시리얼 모니터는 닫을 것)");
@@ -260,8 +263,10 @@ void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd
                                        {"cmdR1", "cmdR2", "cmdR3", "cmdR4", "cmdR5", "cmdR6"}};
   const char* const meas_names[2][6] = {{"measL1", "measL2", "measL3", "measL4", "measL5", "measL6"},
                                         {"measR1", "measR2", "measR3", "measR4", "measR5", "measR6"}};
-  for (int a = 0; a < 2; ++a) for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
-  for (int a = 0; a < 2; ++a) for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
+  for (int a = 0; a < 2; ++a)
+    for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
+  for (int a = 0; a < 2; ++a)
+    for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
   log.EndRow();
 }
 
@@ -284,8 +289,8 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     // 상태 읽기·점검
     for (int a = 0; a < 2 && why.empty(); ++a) {
       if (!arm[a].Read()) why = "상태 읽기 실패";
-      else if (arm[a].Bad()) why = std::string("로봇 오류 ") + kIps[a];
-      else if (!arm[a].HoldingPlate()) why = std::string("파지 풀림 ") + kIps[a];
+      else if (arm[a].Bad()) why = "로봇 오류 " + s.net.ip[a];
+      else if (!arm[a].HoldingPlate()) why = "파지 풀림 " + s.net.ip[a];
       else safety.OnFeedback(a, arm[a].JointsRad(), now);
     }
     if (!why.empty()) break;
@@ -323,7 +328,8 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     }
   }
   for (int a = 0; a < 2; ++a) arm[a].robot.ServoMoveEnd(s.comm);
-  if (!why.empty()) for (int a = 0; a < 2; ++a) arm[a].robot.StopMotion();
+  if (!why.empty())
+    for (int a = 0; a < 2; ++a) arm[a].robot.StopMotion();
   return result;
 }
 
@@ -333,7 +339,7 @@ int Run(int argc, char** argv) {
   const Settings s = MakeSettings(argv[1], args);
 
   Arm arm[2];
-  const control::DualJoints seed = ConnectArms(arm);
+  const control::DualJoints seed = ConnectArms(s.net, arm);
   const control::IkControllerConfig ik_cfg = CalibrateAndReport(seed);
   const bool start_ok = CheckIkPlan(s, control::IkController(ik_cfg), seed);
 
@@ -343,7 +349,7 @@ int Run(int argc, char** argv) {
               s.comm ? "UDP" : "XML-RPC", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec));
   if (!s.go) {
     // --imu를 주면 go가 영점을 잴 수 있는 높이인지 미리 확인한다 (움직이지 않는다)
-    if (args.count("imu")) RequireLifted(args, arm, GetNumber(args, "imu-min-lift-mm", "20"));
+    if (args.count("imu")) RequireLifted(args, s.net, arm, GetNumber(args, "imu-min-lift-mm", "20"));
     std::printf("plan 끝 (로봇은 움직이지 않았습니다)\n");
     std::fflush(stdout);
     return start_ok ? 0 : 3;
@@ -354,7 +360,7 @@ int Run(int argc, char** argv) {
     if (!arm[a].HoldingPlate()) throw std::runtime_error("그리퍼가 판을 잡고 있지 않습니다 (motiondone != 2)");
   }
   const auto camera = OpenCamera(args);
-  const auto imu = OpenImu(args, arm);
+  const auto imu = OpenImu(args, s.net, arm);
   control::SafetyFilter safety(s.safety, ik_cfg);
   const double t_start = MonotonicSec();
   for (int a = 0; a < 2; ++a) safety.OnFeedback(a, seed[a], t_start);

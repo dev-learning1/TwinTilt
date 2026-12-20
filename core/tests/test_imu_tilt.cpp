@@ -65,12 +65,12 @@ TEST(ParseImuLine, ReadsAWellFormedLine) {
 
 TEST(ParseImuLine, RejectsBrokenLines) {
   EXPECT_FALSE(ParseImuLine("").has_value());
-  EXPECT_FALSE(ParseImuLine("12\t3\t4").has_value());                                      // 잘린 줄
-  EXPECT_FALSE(ParseImuLine("1\t2\t3\t4\t5\t6\t7\t8\t9\t10").has_value());                 // 필드 10개
-  EXPECT_FALSE(ParseImuLine("1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12").has_value());         // 필드 12개
-  EXPECT_FALSE(ParseImuLine("1\t2\tabc\t4\t5\t6\t7\t8\t9\t10\t11").has_value());           // 숫자가 아님
-  EXPECT_FALSE(ParseImuLine("1\t2\tnan\t4\t5\t6\t7\t8\t9\t10\t11").has_value());           // NaN
-  EXPECT_FALSE(ParseImuLine("-5\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11").has_value());            // 시각은 음수가 될 수 없다
+  EXPECT_FALSE(ParseImuLine("12\t3\t4").has_value());                               // 잘린 줄
+  EXPECT_FALSE(ParseImuLine("1\t2\t3\t4\t5\t6\t7\t8\t9\t10").has_value());          // 필드 10개
+  EXPECT_FALSE(ParseImuLine("1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12").has_value());  // 필드 12개
+  EXPECT_FALSE(ParseImuLine("1\t2\tabc\t4\t5\t6\t7\t8\t9\t10\t11").has_value());    // 숫자가 아님
+  EXPECT_FALSE(ParseImuLine("1\t2\tnan\t4\t5\t6\t7\t8\t9\t10\t11").has_value());    // NaN
+  EXPECT_FALSE(ParseImuLine("-5\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11").has_value());     // 시각은 음수가 될 수 없다
 }
 
 TEST(ImuTiltConfig, RejectsBadValues) {

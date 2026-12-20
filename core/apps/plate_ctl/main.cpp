@@ -87,7 +87,7 @@ std::array<double, 2> SeatHeights(const Args& args) {
   const bool explicit_l = args.count("seat-z-l"), explicit_r = args.count("seat-z-r");
   if (explicit_l != explicit_r) throw std::invalid_argument("--seat-z-l과 --seat-z-r은 함께 줘야 합니다");
   if (explicit_l) return {GetNumber(args, "seat-z-l", "0"), GetNumber(args, "seat-z-r", "0")};
-  return tilt_speed::LoadSeatHeights(Get(args, "poses", "configs/local/saved_poses.yaml"), kIps);
+  return tilt_speed::LoadSeatHeights(Get(args, "poses", "configs/local/saved_poses.yaml"), kIps[0], kIps[1]);
 }
 
 void PrintStatus(const Arm (&arm)[2], const std::array<double, 2>* seat) {

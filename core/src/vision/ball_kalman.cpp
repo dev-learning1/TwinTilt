@@ -18,9 +18,12 @@ void ValidateBallKalmanConfig(const BallKalmanConfig& config) {
     const char* name;
     double value;
   } positives[] = {
-      {"meas_noise_m", config.meas_noise_m},         {"accel_noise_mps2", config.accel_noise_mps2},
-      {"init_vel_std_mps", config.init_vel_std_mps}, {"gate_base_m", config.gate_base_m},
-      {"max_speed_mps", config.max_speed_mps},       {"lost_timeout_sec", config.lost_timeout_sec},
+      {"meas_noise_m", config.meas_noise_m},
+      {"accel_noise_mps2", config.accel_noise_mps2},
+      {"init_vel_std_mps", config.init_vel_std_mps},
+      {"gate_base_m", config.gate_base_m},
+      {"max_speed_mps", config.max_speed_mps},
+      {"lost_timeout_sec", config.lost_timeout_sec},
   };
   for (const auto& item : positives) {
     if (!IsPositiveFinite(item.value)) {

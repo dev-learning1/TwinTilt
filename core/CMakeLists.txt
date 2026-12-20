@@ -62,6 +62,13 @@ find_package(yaml-cpp QUIET)
 if(NOT yaml-cpp_FOUND)
   set(_board_pose_default OFF)
 endif()
+
+# 실제 로봇 설정(configs/real.yaml) 읽기. 로봇에 붙는 실행 파일(tilt_speed, run_real)이 IP를 여기서 얻는다
+if(yaml-cpp_FOUND)
+  add_library(twintilt_real_config STATIC src/io/real_config.cpp)
+  target_include_directories(twintilt_real_config PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(twintilt_real_config PRIVATE yaml-cpp twintilt_warnings)
+endif()
 option(TWINTILT_BUILD_BOARD_POSE "ArUco 판 자세 라이브러리 twintilt_board_pose 빌드" ${_board_pose_default})
 if(NOT TWINTILT_BUILD_BOARD_POSE)
   message(STATUS "twintilt_board_pose를 빌드하지 않습니다 (OpenCV aruco(libopencv-contrib-dev)와 libyaml-cpp-dev 필요)")

@@ -24,7 +24,7 @@ if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
     target_include_directories(tilt_speed PRIVATE tilt_speed)
     target_include_directories(tilt_speed SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
     target_link_libraries(tilt_speed
-      PRIVATE twintilt_core_cpp twintilt_board_pose yaml-cpp opencv_videoio opencv_imgproc
+      PRIVATE twintilt_core_cpp twintilt_board_pose twintilt_real_config yaml-cpp opencv_videoio opencv_imgproc
               twintilt_warnings "${_fairino_lib}" pthread
     )
     get_filename_component(_fairino_lib_dir "${_fairino_lib}" DIRECTORY)

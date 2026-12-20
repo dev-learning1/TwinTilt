@@ -51,15 +51,15 @@ TEST(TiltProfilePlayer, FollowsTheTriangleWave) {
   const TiltProfilePlayer player(BuildTimeline(ParseTiltProfile("pitch:5:10"), 0.5));
   EXPECT_DOUBLE_EQ(player.Duration(), 4.0);
   const auto at = [&](double t) { return player.At(t); };
-  EXPECT_NEAR(at(0.0).tilt_rad[0], 0.0, 1e-12);                 // 처음 쉬는 구간
-  EXPECT_NEAR(at(0.75).tilt_rad[0], DegToRad(2.5), 1e-12);      // 올라가는 중간
-  EXPECT_NEAR(at(1.2).tilt_rad[0], DegToRad(5.0), 1e-12);       // 꼭대기에서 쉼
-  EXPECT_NEAR(at(1.75).tilt_rad[0], DegToRad(2.5), 1e-12);      // 내려오는 중
-  EXPECT_NEAR(at(2.25).tilt_rad[0], DegToRad(-2.5), 1e-12);     // 음의 쪽으로
+  EXPECT_NEAR(at(0.0).tilt_rad[0], 0.0, 1e-12);              // 처음 쉬는 구간
+  EXPECT_NEAR(at(0.75).tilt_rad[0], DegToRad(2.5), 1e-12);   // 올라가는 중간
+  EXPECT_NEAR(at(1.2).tilt_rad[0], DegToRad(5.0), 1e-12);    // 꼭대기에서 쉼
+  EXPECT_NEAR(at(1.75).tilt_rad[0], DegToRad(2.5), 1e-12);   // 내려오는 중
+  EXPECT_NEAR(at(2.25).tilt_rad[0], DegToRad(-2.5), 1e-12);  // 음의 쪽으로
   EXPECT_NEAR(at(2.7).tilt_rad[0], DegToRad(-5.0), 1e-12);
-  EXPECT_DOUBLE_EQ(at(2.7).tilt_rad[1], 0.0);                   // 다른 축은 0
+  EXPECT_DOUBLE_EQ(at(2.7).tilt_rad[1], 0.0);  // 다른 축은 0
   EXPECT_FALSE(at(3.99).done);
-  EXPECT_TRUE(at(4.0).done);                                    // 끝 시각에 끝난다
+  EXPECT_TRUE(at(4.0).done);  // 끝 시각에 끝난다
   EXPECT_TRUE(at(100.0).done);
   EXPECT_DOUBLE_EQ(at(100.0).tilt_rad[0], 0.0);
 }
