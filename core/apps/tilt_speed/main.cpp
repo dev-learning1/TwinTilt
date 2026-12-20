@@ -226,8 +226,10 @@ void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd
                                        {"cmdR1", "cmdR2", "cmdR3", "cmdR4", "cmdR5", "cmdR6"}};
   const char* const meas_names[2][6] = {{"measL1", "measL2", "measL3", "measL4", "measL5", "measL6"},
                                         {"measR1", "measR2", "measR3", "measR4", "measR5", "measR6"}};
-  for (int a = 0; a < 2; ++a) for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
-  for (int a = 0; a < 2; ++a) for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
+  for (int a = 0; a < 2; ++a)
+    for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
+  for (int a = 0; a < 2; ++a)
+    for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
   log.EndRow();
 }
 
@@ -289,7 +291,8 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     }
   }
   for (int a = 0; a < 2; ++a) arm[a].robot.ServoMoveEnd(s.comm);
-  if (!why.empty()) for (int a = 0; a < 2; ++a) arm[a].robot.StopMotion();
+  if (!why.empty())
+    for (int a = 0; a < 2; ++a) arm[a].robot.StopMotion();
   return result;
 }
 

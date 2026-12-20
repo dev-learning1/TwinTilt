@@ -4,14 +4,14 @@
 //   calib check   --device <장치> --intrinsics calib_d435.json [--markers
 //   configs/board_markers.yaml] [--maze configs/mazes/real.yaml]
 // capture·check 창에서 q를 누르면 끝난다. capture는 s를 누르면 지금 장면을 저장한다.
+#include <yaml-cpp/yaml.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
-#include <yaml-cpp/yaml.h>
-
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
