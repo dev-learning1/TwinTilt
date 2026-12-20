@@ -107,4 +107,16 @@ TEST(BallReal, TopPocketReadingIsBounded) {
   EXPECT_LT(bias, 0.006);
 }
 
+// 위쪽 막다른 칸(A 자리)에서 공을 위 외벽에 붙인 사진. 벽으로 정해지는 y는 126.5 mm인데 130.2 mm로 읽힌다 (12.20).
+// 판 경계 여유가 5 mm면 경계(131.5)까지 1.3 mm만 남아 판 위의 공을 판 밖으로 버릴 수 있다. 여유를 10 mm로 늘린 이유다
+TEST(BallReal, BallAgainstTopWallStaysOnBoard) {
+  const Maze maze = LoadMaze();
+  const Scene scene = Track("top_wall_A_lit.jpg");
+  ASSERT_EQ(scene.result.status, FrameResult::Status::kUpdated) << "벽에 붙은 공을 판 밖으로 버렸다";
+  const double expected_y = maze.board_size_m.y() / 2.0 - maze.ball_radius_m;
+  EXPECT_NEAR(scene.result.board_m->y(), expected_y, 0.005);
+  const double limit_y = expected_y + BallTrackerConfig{}.on_board_margin_m;
+  EXPECT_GE(limit_y - scene.result.board_m->y(), 0.005) << "판 경계까지 5 mm 이상 남아야 한다";
+}
+
 }  // namespace

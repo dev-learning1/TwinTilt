@@ -23,7 +23,9 @@ struct BallTrackerConfig {
   // 판 밖의 주황 물체를 공으로 잡지 않기 위해서다 (12.20 불 끈 방: 판 밖 주황 덩어리가 모양 검사를 통과함)
   Eigen::Vector2d board_size_m{0.300, 0.293};
   double ball_radius_m = 0.020;
-  double on_board_margin_m = kBallOnBoardMarginM;  // IsBallOnBoard의 여유
+  // IsBallOnBoard의 여유. 벽에 붙은 공이 실물에서 벽 쪽으로 최대 약 4 mm 더 읽혀서(12.20, 위 외벽 가운데 130.2 mm)
+  // 기본 5 mm(kBallOnBoardMarginM)로는 경계까지 1.3 mm만 남는다. 판 밖 주황 덩어리는 판에서 훨씬 멀어 10 mm로도 걸러진다
+  double on_board_margin_m = 0.010;
 };
 
 // 한 프레임을 처리한 결과 (기록·디버깅용)

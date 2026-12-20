@@ -133,12 +133,12 @@ TEST(BallTracker, IgnoresLargeOrangeObjectOutsideBoard) {
   EXPECT_NEAR(r.board_m->x(), 0.02, 0.001);
 }
 
-// 판 영역 사각형 안이지만 공 중심이 판 경계(벽 + 여유 5 mm) 밖이면 버리고 칼만 필터에 넣지 않는다
+// 판 영역 사각형 안이지만 공 중심이 판 경계(벽 + 여유 10 mm) 밖이면 버리고 칼만 필터에 넣지 않는다
 TEST(BallTracker, RejectsDetectionOutsideBoardLimit) {
   BallTracker tracker;
   TopDownProjection proj;
-  // x 한계: 0.300 / 2 - 0.020 + 0.005 = 0.135 m
-  const FrameResult r = tracker.ProcessFrame(0.0, Frame(proj, Eigen::Vector2d(0.142, 0.0)), proj);
+  // x 한계: 0.300 / 2 - 0.020 + 0.010 = 0.140 m
+  const FrameResult r = tracker.ProcessFrame(0.0, Frame(proj, Eigen::Vector2d(0.147, 0.0)), proj);
   EXPECT_EQ(r.status, FrameResult::Status::kOffBoard);
   ASSERT_TRUE(r.board_m.has_value());
   EXPECT_FALSE(r.update.has_value());
@@ -152,7 +152,7 @@ TEST(BallTracker, PrefersOnBoardBallOverLargerOffBoardBlob) {
   BallTracker tracker;
   TopDownProjection proj;
   cv::Mat img = Frame(proj, Eigen::Vector2d(-0.05, 0.0));
-  DrawCircle(img, *proj.BoardToPixel({0.145, 0.0}), 24.0);  // 판 경계(0.135 m) 밖, 공(17.6 px)보다 크다
+  DrawCircle(img, *proj.BoardToPixel({0.150, 0.0}), 24.0);  // 판 경계(0.140 m) 밖, 공(17.6 px)보다 크다
   const FrameResult r = tracker.ProcessFrame(0.0, img, proj);
   ASSERT_EQ(r.status, FrameResult::Status::kUpdated);
   EXPECT_NEAR(r.board_m->x(), -0.05, 0.001);
