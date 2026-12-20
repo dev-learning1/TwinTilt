@@ -62,6 +62,17 @@ if(TWINTILT_BUILD_BOARD_POSE)
   gtest_discover_tests(twintilt_board_pose_tests)
 endif()
 
+# 실물 영상으로 공 추적 경로 전체(판 자세 → 투영 → BallTracker)를 확인한다
+if(TWINTILT_BUILD_BOARD_POSE AND TWINTILT_BUILD_VISION)
+  add_executable(twintilt_ball_real_tests test_ball_real.cpp)
+  target_link_libraries(twintilt_ball_real_tests
+    PRIVATE twintilt_vision twintilt_board_pose opencv_imgcodecs yaml-cpp twintilt_warnings GTest::gtest_main)
+  target_compile_definitions(twintilt_ball_real_tests
+    PRIVATE TWINTILT_BOARD_MARKERS_YAML="${PROJECT_SOURCE_DIR}/configs/board_markers.yaml"
+            TWINTILT_REAL_MAZE_YAML="${PROJECT_SOURCE_DIR}/configs/mazes/real.yaml"
+            TWINTILT_BALL_REAL_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/ball_real")
+  gtest_discover_tests(twintilt_ball_real_tests)
+endif()
 
 # ONNX 정책 실행 시험 (ONNX Runtime 필요)
 if(TWINTILT_BUILD_POLICY)
