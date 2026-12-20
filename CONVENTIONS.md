@@ -320,7 +320,11 @@ git branch -d feature/cce-distance-map
 ### 9.1 C++
 
 - 표준은 C++17, 빌드는 CMake로 한다. 컴파일 경고는 `-Wall -Wextra`로 켜고 경고 없이 빌드되게 한다.
-- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
+- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
+- 줄 길이 제한은 두지 않는다 (12.20 변경, 이전 100자). clang-format은 줄을 자르거나 합치지 않으므로 줄바꿈은 읽기 좋게 직접 정한다.
+  - 문장 하나, 식 하나는 되도록 한 줄에 쓴다. 너무 길면 기계적으로 자르지 말고 표현을 줄이거나 지역 변수로 나눈다.
+  - 주석은 문장 단위로 줄을 바꾼다. 문장 중간에서 자르지 않는다.
+  - 원소가 많은 중괄호 목록은 한 줄에 하나씩 쓰고 마지막 원소 뒤에 쉼표를 붙인다 (clang-format이 한 줄로 합치지 않는다).
 - 헤더는 `.hpp`, 구현은 `.cpp`. 헤더 가드는 `#pragma once`.
 - 모든 코드는 `twintilt` 네임스페이스 안에 둔다. 헤더에 `using namespace`를 쓰지 않는다.
 - `new`/`delete`를 직접 쓰지 않고 `std::unique_ptr`·`std::shared_ptr`·값 타입을 쓴다.

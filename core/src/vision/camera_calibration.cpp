@@ -34,9 +34,9 @@ bool IsNearlyCollinear(const std::vector<int>& ids, const cv::aruco::CharucoBoar
         Eigen::Vector2d(board.chessboardCorners[id].x, board.chessboardCorners[id].y) - mean;
     scatter += d * d.transpose();
   }
-  const Eigen::Vector2d values =
-      Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d>(scatter).eigenvalues();  // 작은 값이 앞
-  return values(0) <= 0.04 * values(1);  // 퍼진 폭의 비 0.2 이하
+  // 고윳값은 작은 값이 앞이다. 퍼진 폭의 비 0.2 이하(고윳값 비 0.04 이하)면 거의 한 줄에 있다
+  const Eigen::Vector2d values = Eigen::SelfAdjointEigenSolver<Eigen::Matrix2d>(scatter).eigenvalues();
+  return values(0) <= 0.04 * values(1);
 }
 
 struct Solution {

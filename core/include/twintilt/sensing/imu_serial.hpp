@@ -17,12 +17,12 @@ namespace twintilt::sensing {
 class ImuSerialReader {
  public:
   struct Reading {
-    ImuSample sample;           // 마지막으로 받은 줄
-    double age_sec = 0.0;       // 그 줄을 받은 뒤 지난 시간 (보드 안·USB 지연은 들어 있지 않다)
-    PlateTilt tilt;             // 영점 대비 판 기울기 (tilt_valid일 때만 의미가 있다)
+    ImuSample sample;      // 마지막으로 받은 줄
+    double age_sec = 0.0;  // 그 줄을 받은 뒤 지난 시간 (보드 안·USB 지연은 들어 있지 않다)
+    PlateTilt tilt;        // 영점 대비 판 기울기 (tilt_valid일 때만 의미가 있다)
     bool tilt_valid = false;
-    int64_t lines = 0;          // 지금까지 받은 정상 줄 수
-    int64_t bad_lines = 0;      // 파싱에 실패해 버린 줄 수 (처음 한 줄은 잘려 오는 것이 정상이다)
+    int64_t lines = 0;      // 지금까지 받은 정상 줄 수
+    int64_t bad_lines = 0;  // 파싱에 실패해 버린 줄 수 (처음 한 줄은 잘려 오는 것이 정상이다)
   };
 
   explicit ImuSerialReader(const std::string& device, const ImuTiltConfig& config = {});

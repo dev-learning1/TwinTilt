@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -63,8 +64,17 @@ std::vector<TimelineStep> BuildTimeline(const std::vector<ProfileSegment>& profi
     const double a = s.amp_deg;
     const double ramp = a / s.rate_deg_per_sec;
     const TiltAxis x = s.axis;
-    out.insert(out.end(), {{x, hold_sec, 0, 0},   {x, ramp, 0, a},       {x, hold_sec, a, a},   {x, ramp, a, 0},
-                           {x, ramp, 0, -a},      {x, hold_sec, -a, -a}, {x, ramp, -a, 0},      {x, hold_sec, 0, 0}});
+    const TimelineStep steps[] = {
+        {x, hold_sec, 0, 0},
+        {x, ramp, 0, a},
+        {x, hold_sec, a, a},
+        {x, ramp, a, 0},
+        {x, ramp, 0, -a},
+        {x, hold_sec, -a, -a},
+        {x, ramp, -a, 0},
+        {x, hold_sec, 0, 0},
+    };
+    out.insert(out.end(), std::begin(steps), std::end(steps));
   }
   return out;
 }

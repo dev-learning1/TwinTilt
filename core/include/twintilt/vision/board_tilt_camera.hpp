@@ -15,7 +15,7 @@ namespace twintilt::vision {
 
 // 기준 자세 대비 판 기울기. a·b는 12.17 tilt.py와 같은 정의다 (판 윗면 법선을 기준 자세 좌표로 옮겨 구한다)
 struct BoardTilt {
-  double t = 0.0;  // 받은 시각 (twintilt::MonotonicSec)
+  double t = 0.0;      // 받은 시각 (twintilt::MonotonicSec)
   double a_deg = 0.0;  // 앞뒤: -atan2(ny, nz)
   double b_deg = 0.0;  // 좌우: -atan2(nx, nz)
   double nx = 0.0, ny = 0.0;
