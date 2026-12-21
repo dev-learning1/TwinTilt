@@ -6,7 +6,14 @@
 //                 [--markers configs/board_markers.yaml] [--udp] [--hold-sec 0.5] [--max-tilt-deg 6]
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2] [--imu-min-lift-mm 20] [--poses 파일 | --seat-z-l N --seat-z-r N]]
+//                 [--ball [--maze configs/mazes/real.yaml]]
 //   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
+//         [--vision configs/vision.yaml]  # 카메라 설정(fps·화이트밸런스·노출)과 공 추적 설정
+//
+// 카메라는 --vision 파일의 camera 절대로 연다. V4L2 설정은 장치에 남아서, 파일을 따르지 않으면 fps·노출이
+// 마지막에 카메라를 연 프로그램을 따라간다 (calib 뒤면 60 fps 수동, 아니면 30 fps 자동). 그래서 늘 파일대로 연다.
+// --ball을 주면 같은 카메라 프레임으로 공도 추적해 기록한다 (run_real과 같은 BallTracker, 설정은 --vision과 --maze).
+// 판을 기울여 공을 굴리며 공 추적·카메라 기울기·IMU 기울기를 같은 시간축에 남기는 실물 공 추적 시험용이다.
 //
 // --imu의 영점은 판을 쥐고 받침에서 --imu-min-lift-mm 이상 든 상태에서만 잰다 (아니면 영점을 잡지 않고 거부한다).
 // 받침 위 영점은 들었다 내리면 pitch가 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀌기 때문이다 (docs/troubleshooting TS-HW-03).
@@ -23,8 +30,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -40,6 +49,8 @@
 #include "twintilt/sensing/imu_serial.hpp"
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
+#include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/vision_config.hpp"
 
 using namespace twintilt;
 using tilt_speed::Arm;
@@ -68,7 +79,7 @@ Args ParseArgs(int argc, char** argv) {
     std::string k = argv[i];
     if (k.rfind("--", 0) != 0) throw std::invalid_argument("인자 형식 오류: " + k);
     k = k.substr(2);
-    if (k == "udp") {
+    if (k == "udp" || k == "ball") {
       args[k] = "1";
       continue;
     }
@@ -88,6 +99,8 @@ struct Settings {
   std::vector<control::ProfileSegment> profile;
   control::SafetyConfig safety;
   io::Fr5Network net;  // 두 팔의 IP (arm_l, arm_r). 소스에 쓰지 않고 configs/real.yaml에서 읽는다
+  vision::CameraSettings camera;               // --vision의 camera 절
+  std::optional<vision::BallTrackerConfig> ball;  // --ball일 때만
 };
 
 Settings MakeSettings(const std::string& mode, const Args& args) {
@@ -96,6 +109,10 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   if (!s.go && mode != "plan") throw std::invalid_argument("모드는 plan 또는 go");
   s.comm = args.count("udp") ? 1 : 0;
   s.net = io::LoadFr5Network(Get(args, "real-config", io::DefaultRealConfigPath()));
+  // 카메라·공 추적 설정은 plan에서도 읽어 파일 오류를 로봇을 움직이기 전에 알린다
+  const std::string vision_yaml = Get(args, "vision", "configs/vision.yaml");
+  s.camera = vision::LoadCameraSettings(vision_yaml);
+  if (args.count("ball")) s.ball = vision::LoadBallTrackerConfig(vision_yaml, Get(args, "maze", "configs/mazes/real.yaml"));
   s.max_tilt_deg = GetNumber(args, "max-tilt-deg", "6");
   s.max_dev_deg = GetNumber(args, "max-dev-deg", "5");
   s.hold_sec = GetNumber(args, "hold-sec", "0.5");
@@ -181,12 +198,21 @@ bool CheckIkPlan(const Settings& s, const control::IkController& ik, const contr
 }
 
 // ---------------------------------------------------------------- 센서
-std::unique_ptr<vision::BoardTiltCamera> OpenCamera(const Args& args) {
+std::unique_ptr<vision::BoardTiltCamera> OpenCamera(const Settings& s, const Args& args) {
   const vision::CameraCalibration cal = vision::LoadCalibration(Get(args, "intrinsics", "calib_d435.json"));
+  if (cal.width != s.camera.width || cal.height != s.camera.height) {
+    throw std::runtime_error("카메라 보정 영상 크기(" + std::to_string(cal.width) + "x" + std::to_string(cal.height) + ")가 --vision의 camera 해상도와 다릅니다");
+  }
   const vision::BoardPoseConfig markers = vision::LoadBoardPoseConfig(Get(args, "markers", "configs/board_markers.yaml"));
-  auto camera = std::make_unique<vision::BoardTiltCamera>(Get(args, "device", "/dev/video4"), cal.camera, markers);
+  auto camera = std::make_unique<vision::BoardTiltCamera>(Get(args, "device", "/dev/video4"), cal.camera, markers, 20, s.camera, s.ball);
+  std::printf("카메라: %s%s\n", camera->Description().c_str(), s.ball ? " (공 추적 켬)" : "");
   for (int i = 0; i < 100 && !camera->Ready(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
   if (!camera->Ready()) throw std::runtime_error("카메라가 판 마커를 보지 못했습니다");
+  if (s.ball) {
+    const vision::BallSample ball = camera->LatestBall();
+    std::printf("공: %s\n", ball.estimate ? "보임" : "안 보임 (시험은 계속한다)");
+  }
+  std::fflush(stdout);
   return camera;
 }
 
@@ -235,11 +261,32 @@ std::unique_ptr<sensing::ImuSerialReader> OpenImu(const Args& args, const io::Fr
 struct LoopResult {
   std::string why;  // 비어 있으면 끝까지 갔다
   int late = 0;     // 8 ms 주기를 놓친 횟수
+  // 공 추적 (--ball): 기록 중 처리한 카메라 프레임 수와 그중 공 위치를 잰 프레임 수
+  int64_t ball_frames = 0;
+  int64_t ball_measured = 0;
 };
+
+// 공 추적 열. 프레임(30~60 Hz)보다 기록 주기(125 Hz)가 빨라 같은 프레임이 여러 행에 이어진다: ball_frame으로 구분한다.
+// 값이 없으면 nan으로 적는다
+void LogBall(io::CsvLog& log, const vision::BallSample& ball, double now) {
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  log.Add("ball_frame", static_cast<double>(ball.frame), 0);
+  log.Add("ball_age", ball.frame > 0 ? now - ball.t : kNan);
+  log.Add("ball_pose", ball.board_pose ? 1 : 0, 0);
+  log.Add("ball_status", static_cast<int>(ball.status), 0);  // 0 못 찾음, 1 판 밖, 2 변환 실패, 3 반영
+  log.Add("ball_meas_x", ball.meas_m ? ball.meas_m->x() * 1000.0 : kNan, 2);  // [mm]
+  log.Add("ball_meas_y", ball.meas_m ? ball.meas_m->y() * 1000.0 : kNan, 2);
+  const auto& e = ball.estimate;
+  log.Add("ball_est_x", e ? e->pos_m.x() * 1000.0 : kNan, 2);
+  log.Add("ball_est_y", e ? e->pos_m.y() * 1000.0 : kNan, 2);
+  log.Add("ball_est_vx", e ? e->vel_mps.x() * 1000.0 : kNan, 1);  // [mm/s]
+  log.Add("ball_est_vy", e ? e->vel_mps.y() * 1000.0 : kNan, 1);
+  log.Add("ball_since_meas", e ? e->since_measurement_sec : kNan);
+}
 
 // 한 주기 기록. 열은 이 함수에서만 정한다 (io::CsvLog가 머리글과 값을 함께 만든다)
 void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd, const vision::BoardTilt& cam, double now,
-              const sensing::ImuSerialReader::Reading* imu, const Arm (&arm)[2], int cycle_late) {
+              const sensing::ImuSerialReader::Reading* imu, const vision::BallSample* ball, const Arm (&arm)[2], int cycle_late) {
   log.Add("t", elapsed, 5);
   log.Add("cmd_pitch", RadToDeg(cmd.tilt_rad[0]));
   log.Add("cmd_roll", RadToDeg(cmd.tilt_rad[1]));
@@ -259,6 +306,7 @@ void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd
     for (int k = 0; k < 6; ++k) log.Add(raw_names[k], raw[k], 0);
     log.Add("imu_age", imu->age_sec);
   }
+  if (ball) LogBall(log, *ball, now);
   const char* const cmd_names[2][6] = {{"cmdL1", "cmdL2", "cmdL3", "cmdL4", "cmdL5", "cmdL6"},
                                        {"cmdR1", "cmdR2", "cmdR3", "cmdR4", "cmdR5", "cmdR6"}};
   const char* const meas_names[2][6] = {{"measL1", "measL2", "measL3", "measL4", "measL5", "measL6"},
@@ -280,6 +328,7 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     if (arm[a].robot.ServoMoveStart(s.comm) != 0) why = "ServoMoveStart 실패";
   }
   int cycle_late = 0;
+  int64_t last_ball_frame = camera.LatestBall().frame;
   const double t0 = MonotonicSec();
   auto next = Clock::now();
   while (why.empty()) {
@@ -315,7 +364,16 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
       if (!imu_reading.tilt_valid) why = "IMU 기울기가 아직 없음";
       else if (imu_reading.age_sec > 0.5) why = "IMU 값이 끊김";
     }
-    LogCycle(log, elapsed, cmd, cam, now, imu ? &imu_reading : nullptr, arm, cycle_late);
+    vision::BallSample ball;
+    if (s.ball) {
+      ball = camera.LatestBall();
+      if (ball.frame != last_ball_frame) {
+        ++result.ball_frames;
+        if (ball.meas_m) ++result.ball_measured;
+        last_ball_frame = ball.frame;
+      }
+    }
+    LogCycle(log, elapsed, cmd, cam, now, imu ? &imu_reading : nullptr, s.ball ? &ball : nullptr, arm, cycle_late);
     cycle_late = 0;
     if (target.done) break;
     next += std::chrono::microseconds(8000);
@@ -359,7 +417,7 @@ int Run(int argc, char** argv) {
   for (int a = 0; a < 2; ++a) {
     if (!arm[a].HoldingPlate()) throw std::runtime_error("그리퍼가 판을 잡고 있지 않습니다 (motiondone != 2)");
   }
-  const auto camera = OpenCamera(args);
+  const auto camera = OpenCamera(s, args);
   const auto imu = OpenImu(args, s.net, arm);
   control::SafetyFilter safety(s.safety, ik_cfg);
   const double t_start = MonotonicSec();
@@ -370,7 +428,7 @@ int Run(int argc, char** argv) {
   }
 
   io::CsvLog log;
-  log.Reserve(static_cast<size_t>((player.Duration() + 4.0) / kPeriodSec) + 100, imu ? 80 : 64);
+  log.Reserve(static_cast<size_t>((player.Duration() + 4.0) / kPeriodSec) + 100, (imu ? 80 : 64) + (s.ball ? 11 : 0));
   const LoopResult result = RunLoop(s, arm, safety, player, *camera, imu.get(), log);
 
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -379,6 +437,10 @@ int Run(int argc, char** argv) {
   std::printf("중단 사유: %s | 주기 %zu 늦음 %d | 마지막 TCP z arm_l %.2f arm_r %.2f\n",
               result.why.empty() ? "None" : result.why.c_str(), log.Rows(), result.late, arm[0].state.tl_cur_pos[2],
               arm[1].state.tl_cur_pos[2]);
+  if (s.ball) {
+    std::printf("공 추적: 카메라 프레임 %lld개 중 공 위치를 잰 프레임 %lld개\n", static_cast<long long>(result.ball_frames),
+                static_cast<long long>(result.ball_measured));
+  }
   std::fflush(stdout);
   return result.why.empty() ? 0 : 1;
 }

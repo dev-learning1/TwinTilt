@@ -1,10 +1,9 @@
 // 저장한 영상 폴더를 run_real과 같은 경로(ArUco 판 자세 → 투영 → BallTracker)로 처리하고 정답과 비교한다.
 //   ball_replay --frames <폴더> --out <결과.csv> [--markers configs/board_markers.yaml] [--maze configs/mazes/real.yaml]
+//               [--vision configs/vision.yaml]
 // 폴더에는 frame_NNNN.png, truth.csv(frame, t, x_m, y_m, visible, ...), intrinsics.json(calib 형식)이 있어야 한다.
 // scripts/sim_ball_frames.py가 MuJoCo로 만든다. 결과 CSV는 프레임마다 측정·추정 위치와 상태를 적고,
 // 표준 출력에 오차 요약을 쓴다.
-#include <yaml-cpp/yaml.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +19,7 @@
 #include "twintilt/vision/board_pose.hpp"
 #include "twintilt/vision/camera_calibration.hpp"
 #include "twintilt/vision/pinhole_board_projection.hpp"
+#include "twintilt/vision/vision_config.hpp"
 
 using namespace twintilt::vision;
 
@@ -86,15 +86,10 @@ void PrintErrors(const char* name, std::vector<double> e) {
 int Run(const Args& args) {
   const std::string dir = Get(args, "frames");
   const CameraCalibration calibration = LoadCalibration(dir + "/intrinsics.json");
-  const YAML::Node maze = YAML::LoadFile(Get(args, "maze", "configs/mazes/real.yaml"));
-  const auto size = maze["board_size_m"].as<std::vector<double>>();
-  const double radius = maze["ball_radius_m"].as<double>();
+  const BallTrackerConfig config = LoadBallTrackerConfig(Get(args, "vision", "configs/vision.yaml"), Get(args, "maze", "configs/mazes/real.yaml"));
 
   BoardPoseEstimator estimator(LoadBoardPoseConfig(Get(args, "markers", "configs/board_markers.yaml")), calibration.camera);
-  PinholeBoardProjection projection(calibration.camera, radius);
-  BallTrackerConfig config;
-  config.board_size_m = {size.at(0), size.at(1)};
-  config.ball_radius_m = radius;
+  PinholeBoardProjection projection(calibration.camera, config.ball_radius_m);
   BallTracker tracker(config);
 
   std::ofstream out(Get(args, "out"));
@@ -164,7 +159,7 @@ int main(int argc, char** argv) {
     }
     return Run(args);
   } catch (const std::exception& e) {
-    std::fprintf(stderr, "오류: %s\n사용법: ball_replay --frames <폴더> --out <결과.csv> [--markers <yaml>] [--maze <yaml>]\n", e.what());
+    std::fprintf(stderr, "오류: %s\n사용법: ball_replay --frames <폴더> --out <결과.csv> [--markers <yaml>] [--maze <yaml>] [--vision <yaml>]\n", e.what());
     return 1;
   }
 }

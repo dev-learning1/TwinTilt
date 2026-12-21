@@ -32,10 +32,17 @@ BoardTilt TiltFromRotation(const Eigen::Matrix3d& r0, const Eigen::Matrix3d& r) 
 }
 
 BoardTiltCamera::BoardTiltCamera(const std::string& device, const CameraIntrinsics& intrinsics,
-                                 const BoardPoseConfig& markers, int reference_frames, const CameraSettings& camera)
+                                 const BoardPoseConfig& markers, int reference_frames, const CameraSettings& camera,
+                                 const std::optional<BallTrackerConfig>& ball)
     : estimator_(markers, intrinsics), reference_frames_(reference_frames) {
   if (reference_frames < 1) throw std::invalid_argument("reference_frames는 1 이상이어야 합니다");
+  if (ball) {
+    // 투영 기준 평면은 공 중심 높이 (판 바닥 + 공 반지름)
+    projection_ = std::make_unique<PinholeBoardProjection>(intrinsics, ball->ball_radius_m);
+    tracker_ = std::make_unique<BallTracker>(*ball);
+  }
   cap_ = OpenCamera(device, camera);
+  description_ = DescribeCamera(cap_);
   thread_ = std::thread([this] { Run(); });
 }
 
@@ -49,12 +56,36 @@ BoardTilt BoardTiltCamera::Latest() const {
   return latest_;
 }
 
+BallSample BoardTiltCamera::LatestBall() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return latest_ball_;
+}
+
+void BoardTiltCamera::TrackBall(double t, const cv::Mat& frame, const std::optional<BoardPoseEstimate>& est) {
+  BallSample sample;
+  sample.t = t;
+  sample.frame = ++frames_;
+  // 판 자세가 잠깐 끊겨 이전 자세를 쓰는 프레임(held)도 공은 찾는다 (BallTracker 경로가 run_real과 같다)
+  if (est && projection_->SetPose(est->pose)) {
+    sample.board_pose = true;
+    const FrameResult r = tracker_->ProcessFrame(t, frame, *projection_);
+    sample.status = r.status;
+    if (r.status == FrameResult::Status::kUpdated) sample.meas_m = r.board_m;
+  } else {
+    projection_->ClearPose();
+  }
+  sample.estimate = tracker_->Estimate(t);
+  std::lock_guard<std::mutex> lock(mutex_);
+  latest_ball_ = sample;
+}
+
 void BoardTiltCamera::Run() {
   cv::Mat frame;
   std::vector<Eigen::Matrix3d> first;
   while (!stop_ && cap_.read(frame)) {
     const double t = MonotonicSec();
     const auto est = estimator_.Update(t, frame);
+    if (tracker_) TrackBall(t, frame, est);
     if (!est || est->held) continue;
     const Eigen::Matrix3d rotation = est->pose.rotation;
     if (!ready_) {
