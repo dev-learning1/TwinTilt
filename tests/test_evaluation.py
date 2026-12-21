@@ -169,3 +169,29 @@ def test_run_condition_groups_by_env_version_and_randomize(tmp_path):
     assert (off.randomized, on.randomized) == (False, True)
     assert off.condition == (2, False) and on.condition == (2, True)
     assert off.condition != on.condition != run({}, version=3).condition
+
+
+# ── 기존 체크포인트 재현 (E-02) ────────────────────────────────────
+
+E02_RUN = REPO_ROOT / "runs" / "mappo" / "env-v2" / "mappo-curriculum-dr_s2"
+
+
+@pytest.mark.skipif(
+    not (E02_RUN / "checkpoints" / "best.pt").exists(),
+    reason="runs/에 E-02 실행이 없다",
+)
+def test_e02_checkpoint_reproduces_after_best_selection_change():
+    """best 선택을 바꿔도(앞 단계 조건, 선택용 미로 분리) 이미 학습한 체크포인트의 보고용 평가는 그대로다.
+
+    E-02(docs/experiments/E-02_domain_randomization.md)의 랜덤화 켠 MAPPO 시드 2, 4단계 100회는 96%였다.
+    이전 체크포인트의 best 기록도 새 EvalResult로 읽혀야 이어 학습할 수 있다.
+    """
+    from twintilt.rl.history import load_run
+    from twintilt.rl.mappo.evaluate import EvalResult
+    from twintilt.rl.mappo.trainer import load_checkpoint
+
+    run = load_run(str(E02_RUN))
+    result = evaluate_run(run, stages=[4], episodes=100, checkpoint="best")[4]
+    assert result.summary()["success_rate"] == pytest.approx(0.96)
+    best = load_checkpoint(E02_RUN / "checkpoints" / "best.pt")["best"]
+    assert EvalResult(**best).qualified
