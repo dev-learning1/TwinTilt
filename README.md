@@ -155,6 +155,11 @@ ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
 ./build/core/apps/calib solve   --images recordings/charuco --out calib_d435.json
 ./build/core/apps/calib check   --device /dev/video4 --intrinsics calib_d435.json   # 판 자세·공 좌표 확인
 
+# 실물 공 추적 시험: 판을 쥔 채 기울여 공을 굴리며 공 추적·카메라 기울기·IMU 기울기를 함께 기록 (카메라 설정은 configs/vision.yaml)
+./build/core/apps/tilt_speed plan --profile pitch:3:5 --imu /dev/ttyACM0   # 움직이지 않음: IK·IMU 영점 높이 확인
+./build/core/apps/tilt_speed go --profile pitch:3:5,roll:3:5 --ball --imu /dev/ttyACM0 --device /dev/video4 --out ball_rows.csv
+python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.png
+
 # 실제 로봇 (비상정지 버튼 대기 필수)
 ./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx
 
