@@ -88,6 +88,7 @@ struct Settings {
   int episodes = 1;
   double max_tilt_deg = 10.0;     // 수평 기준 정책 목표의 한계
   Eigen::Vector2d level_rad = Eigen::Vector2d::Zero();  // 수평 보정 (pitch, roll)
+  double level_rate_deg = 2.0;    // 수평 보정 자세로 가고 올 때 속도 [°/s] (정책 속도와 따로)
   double max_dev_deg = 5.0;      // 명령과 측정 관절의 허용 차이 (tilt_speed와 같음)
   double still_speed_mps = 0.03;  // 시작 전 공이 멈췄다고 보는 속도
   double start_wait_sec = 15.0;   // Enter 뒤 공이 보이고 멈추기를 기다리는 시간
@@ -133,6 +134,8 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   s.level_rad = {DegToRad(GetNumber(args, "level-pitch-deg", "0")), DegToRad(GetNumber(args, "level-roll-deg", "0"))};
   if (!(s.level_rad.allFinite() && s.level_rad.cwiseAbs().maxCoeff() <= DegToRad(3.0))) throw std::invalid_argument("수평 보정은 축마다 ±3° 안");
   s.max_dev_deg = GetNumber(args, "max-dev-deg", "5");
+  s.level_rate_deg = GetNumber(args, "level-rate-deg", "2");
+  if (!(s.level_rate_deg > 0.0 && s.level_rate_deg <= 20.0)) throw std::invalid_argument("--level-rate-deg는 (0, 20]");
   s.safety.control_period_sec = kPeriodSec;
   // SafetyFilter는 명령 0° 기준이라 보정만큼 넓힌다 (정책 목표는 아래 action 한계로 수평 기준 ±max_tilt_deg)
   s.safety.max_tilt_rad = DegToRad(s.max_tilt_deg) + s.level_rad.cwiseAbs().maxCoeff();
@@ -319,7 +322,6 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
       if (r.outcome != real::EpisodeOutcome::kRunning || r.interrupted) {
         leveling = true;
         r.duration_sec = now - t0;
-        target.setZero();  // 수평 (보정 자세)으로
       } else if (now >= next_policy) {
         const Eigen::Vector2d imu_tilt(DegToRad(imu.tilt.pitch_deg), DegToRad(imu.tilt.roll_deg));
         const auto o = L.builder.Build(est->pos_m, imu_tilt);
@@ -338,6 +340,11 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
       }
     }
 
+    if (leveling) {
+      // 수평(보정 자세)으로 --level-rate-deg 속도로 천천히 되돌린다
+      const double step = DegToRad(s.level_rate_deg) * kPeriodSec;
+      for (int k = 0; k < 2; ++k) target[k] -= std::clamp(target[k], -step, step);
+    }
     const auto cmd = L.safety.Step(s.level_rad + target, now);
     if (cmd.stop != control::StopReason::kNone) {
       why = "SafetyFilter 정지 이유 " + std::to_string(static_cast<int>(cmd.stop));
@@ -379,16 +386,20 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
   return r;
 }
 
-// 판을 명령 기울기 goal(명령 0° 기준)까지 SafetyFilter의 속도 한계로 돌리고 0.3초 머문다. 이상이 있으면 이유를 돌려준다.
+// 판을 명령 기울기 goal(명령 0° 기준)까지 --level-rate-deg 속도로 천천히 돌리고 0.3초 머문다. 이상이 있으면 이유를 돌려준다.
 // 부르기 전에 SafetyFilter가 시작된 상태여야 한다
-std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, const Eigen::Vector2d& goal) {
+// from은 SafetyFilter를 시작한 기울기(지금 명령)다
+std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, const Eigen::Vector2d& from, const Eigen::Vector2d& goal) {
   using Clock = std::chrono::steady_clock;
   std::string why;
   for (int a = 0; a < 2 && why.empty(); ++a) {
     if (arm[a].robot.ServoMoveStart(s.comm) != 0) why = "ServoMoveStart 실패";
   }
   double reached = -1.0;
-  const double t_end = MonotonicSec() + 10.0;
+  // 목표를 from에서 goal까지 level_rate_deg로 옮긴다 (SafetyFilter 한계 20°/s보다 느리게)
+  const double t_start = MonotonicSec();
+  const double rate = DegToRad(s.level_rate_deg);
+  const double t_end = t_start + 10.0 + RadToDeg((goal - from).cwiseAbs().maxCoeff()) / s.level_rate_deg;
   auto next = Clock::now();
   while (why.empty()) {
     const double now = MonotonicSec();
@@ -403,7 +414,11 @@ std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& sa
       else safety.OnFeedback(a, arm[a].JointsRad(), now);
     }
     if (!why.empty()) break;
-    const auto cmd = safety.Step(goal, now);
+    const Eigen::Vector2d diff = goal - from;
+    const double reach = rate * (now - t_start);
+    Eigen::Vector2d step_goal;
+    for (int k = 0; k < 2; ++k) step_goal[k] = from[k] + std::clamp(diff[k], -reach, reach);
+    const auto cmd = safety.Step(step_goal, now);
     if (cmd.stop != control::StopReason::kNone) {
       why = "SafetyFilter 정지 이유 " + std::to_string(static_cast<int>(cmd.stop));
       break;
@@ -534,10 +549,10 @@ int Run(int argc, char** argv) {
   const bool has_level = s.level_rad.cwiseAbs().maxCoeff() > 0.0;
   if (has_level) {
     // 수평 보정 자세로 돌리고, 그 자세를 IMU 영점으로 잡는다
-    std::printf("수평 보정 자세로 이동: pitch %+.2f° roll %+.2f°\n", RadToDeg(s.level_rad[0]), RadToDeg(s.level_rad[1]));
+    std::printf("수평 보정 자세로 이동: pitch %+.2f° roll %+.2f° (%.1f°/s)\n", RadToDeg(s.level_rad[0]), RadToDeg(s.level_rad[1]), s.level_rate_deg);
     std::fflush(stdout);
     StartSafety(arm, safety, {0.0, 0.0});
-    const std::string why = RampTilt(s, arm, safety, s.level_rad);
+    const std::string why = RampTilt(s, arm, safety, {0.0, 0.0}, s.level_rad);
     if (!why.empty()) throw std::runtime_error("수평 보정 이동 실패: " + why);
     std::this_thread::sleep_for(std::chrono::duration<double>(GetNumber(args, "imu-settle-sec", "1")));
     imu->Calibrate(GetNumber(args, "imu-zero-sec", "2"));
@@ -600,7 +615,7 @@ int Run(int argc, char** argv) {
     std::printf("명령 0° 자세로 되돌림\n");
     std::fflush(stdout);
     StartSafety(arm, safety, s.level_rad);
-    const std::string why = RampTilt(s, arm, safety, {0.0, 0.0});
+    const std::string why = RampTilt(s, arm, safety, s.level_rad, {0.0, 0.0});
     if (!why.empty()) std::printf("되돌리기 실패: %s\n", why.c_str());
   }
 
