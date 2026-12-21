@@ -7,7 +7,7 @@
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2] [--imu-min-lift-mm 20] [--poses 파일 | --seat-z-l N --seat-z-r N]]
 //                 [--ball [--maze configs/mazes/real.yaml]] [--video 파일.avi]
-//                 [--level-pitch-deg 1.0 --level-roll-deg 1.3 [--level-rate-deg 2]]
+//                 [--level-pitch-deg 1.0 --level-roll-deg 1.3 [--level-rate-deg 2]] [--wait-ball]
 //   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
 //         [--vision configs/vision.yaml]  # 카메라 설정(fps·화이트밸런스·노출)과 공 추적 설정
 //
@@ -20,11 +20,15 @@
 // 수평 보정 (--level-pitch-deg, --level-roll-deg, 축마다 ±3°): 명령 0°가 중력 기준 수평이 아닐 때 수평이 되는 명령 기울기
 // (run_real과 같은 값, 12.21 실측 1.0 / 1.3). 주면 프로필 앞에 판을 이 자세까지 --level-rate-deg(기본 2°/s)로 옮겨 1초 쉬고,
 // 프로필은 이 자세를 0으로 삼아 돌고, 끝나면 1초 쉰 뒤 같은 속도로 명령 0°로 돌아온다. --max-tilt-deg는 이 자세 기준이다.
+// --wait-ball(--ball 필요): 판을 보정 자세(없으면 명령 0°)로 옮긴 뒤 멈춰 기다린다. 사람이 공을 놓고 Enter를 누르면
+// 공이 보이고 0.5초 멈춰 있을 때 프로필을 시작한다 (q를 넣으면 프로필 없이 명령 0°로 돌아온다). 기록은 프로필부터 남긴다.
 // IMU 영점은 그대로 명령 0°에서 잡는다 (기록하는 IMU 기울기는 명령 0° 기준). 기록의 cmd_pitch·cmd_roll은 보정을 더한 실제 명령이다.
 //
 // --imu의 영점은 판을 쥐고 받침에서 --imu-min-lift-mm 이상 든 상태에서만 잰다 (아니면 영점을 잡지 않고 거부한다).
 // 받침 위 영점은 들었다 내리면 pitch가 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀌기 때문이다 (docs/troubleshooting TS-HW-03).
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z이고, 영점은 정지 검사(자이로·기울기 변화)를 통과해야 한다.
+//
+// 수평 보정 자세로 가는 구간(--wait-ball이면 기다린 뒤 프로필)도 같은 SafetyFilter를 거친다. 보정을 주면 끝에 명령 0°에서 1초 머문 뒤 서보를 끝낸다.
 //
 // profile 항목은 축:진폭[°]:속도[°/s]다. 축은 pitch 또는 roll. 한 항목은 0 → +A → 0 → -A → 0이다.
 // 명령은 SafetyFilter와 IkController를 거쳐 나간다 (CONVENTIONS.md 7.6절). 한계는 시험에 맞게 인자로 정한다.
@@ -37,6 +41,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -89,18 +94,23 @@ class LeveledPlayer {
  public:
   static constexpr double kSettleSec = 1.0;  // 보정 자세에 닿은 뒤·프로필이 끝난 뒤 쉬는 시간
 
-  LeveledPlayer(const control::TiltProfilePlayer& profile, const Eigen::Vector2d& level_rad, double rate_deg)
-      : profile_(profile), level_(level_rad) {
+  // lead_in: 명령 0°에서 보정 자세로 가는 구간으로 시작한다 (false면 보정 자세에서 시작).
+  // lead_out: 끝에 명령 0°로 돌아온다 (false면 보정 자세에서 끝낸다)
+  LeveledPlayer(const control::TiltProfilePlayer& profile, const Eigen::Vector2d& level_rad, double rate_deg, bool lead_in = true,
+                bool lead_out = true)
+      : profile_(profile), level_(level_rad), lead_in_(lead_in), lead_out_(lead_out) {
     const double span_deg = RadToDeg(level_rad.cwiseAbs().maxCoeff());
     if (span_deg > 0.0) {
       ramp_sec_ = span_deg / rate_deg;
       settle_sec_ = kSettleSec;
     }
   }
-  double Duration() const { return profile_.Duration() + 2.0 * (ramp_sec_ + settle_sec_); }
+  // 끝에 명령 0°에서 settle만큼 더 머문다: 마지막 명령을 보내자마자 서보를 끝내면 팔이 지연(관절 0.3~0.5°)만큼 덜 간 채 멈춘다
+  double Duration() const { return profile_.Duration() + (lead_in_ + lead_out_) * (ramp_sec_ + settle_sec_) + lead_out_ * settle_sec_; }
 
   control::TiltProfilePlayer::Target At(double t) const {
     control::TiltProfilePlayer::Target out;
+    if (!lead_in_) t += ramp_sec_ + settle_sec_;
     const double lead = ramp_sec_ + settle_sec_;
     if (t < ramp_sec_) {
       out.tilt_rad = level_ * (t / ramp_sec_);
@@ -108,12 +118,17 @@ class LeveledPlayer {
       out.tilt_rad = level_;
     } else if (t - lead < profile_.Duration()) {
       out.tilt_rad = level_ + profile_.At(t - lead).tilt_rad;
+    } else if (!lead_out_) {
+      out.tilt_rad = level_;  // 보정 자세에 머문 채 끝낸다
+      out.done = true;
     } else {
       const double tail = t - lead - profile_.Duration();
       if (tail < settle_sec_) {
         out.tilt_rad = level_;
       } else if (tail - settle_sec_ < ramp_sec_) {
         out.tilt_rad = level_ * (1.0 - (tail - settle_sec_) / ramp_sec_);
+      } else if (tail - settle_sec_ - ramp_sec_ < settle_sec_) {
+        out.tilt_rad.setZero();  // 명령 0°에서 머물러 팔이 따라오게 한다
       } else {
         out.done = true;  // 목표는 명령 0°
       }
@@ -124,6 +139,8 @@ class LeveledPlayer {
  private:
   const control::TiltProfilePlayer& profile_;
   Eigen::Vector2d level_;
+  bool lead_in_ = true;
+  bool lead_out_ = true;
   double ramp_sec_ = 0.0;
   double settle_sec_ = 0.0;
 };
@@ -309,10 +326,52 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
   return result;
 }
 
+// SafetyFilter를 지금 측정 관절로 tilt(명령 0° 기준)에서 시작한다
+void StartSafety(Arm (&arm)[2], control::SafetyFilter& safety, const Eigen::Vector2d& tilt) {
+  const double now = MonotonicSec();
+  for (int a = 0; a < 2; ++a) {
+    if (!arm[a].Read()) throw std::runtime_error("상태 읽기 실패");
+    safety.OnFeedback(a, arm[a].JointsRad(), now);
+  }
+  const auto reason = safety.Start(tilt, now);
+  if (reason != control::StopReason::kNone) throw std::runtime_error("SafetyFilter 시작 거부: 이유 " + std::to_string(static_cast<int>(reason)));
+}
+
+// --wait-ball: 사람이 공을 놓고 Enter를 누르면 공이 보이고 0.5초 멈출 때까지(15초 안) 기다린다. q·입력 끝이면 false
+bool WaitForBall(vision::BoardTiltCamera& camera) {
+  constexpr double kStillSpeedMps = 0.03, kStillSec = 0.5, kWaitSec = 15.0;
+  for (;;) {
+    std::printf("\n판이 멈췄습니다. 공을 입구 통로에 놓고 멈추면 Enter (그만두려면 q): ");
+    std::fflush(stdout);
+    std::string line;
+    if (!std::getline(std::cin, line) || line == "q") return false;
+    const double t_end = MonotonicSec() + kWaitSec;
+    double still_since = -1.0;
+    while (MonotonicSec() < t_end) {
+      const double now = MonotonicSec();
+      const auto est = camera.EstimateBall(now);
+      if (est && est->since_measurement_sec < 0.1 && est->vel_mps.norm() < kStillSpeedMps) {
+        if (still_since < 0.0) still_since = now;
+        if (now - still_since >= kStillSec) {
+          std::printf("공 (%.1f, %.1f) mm에서 멈춤. 시작합니다\n", est->pos_m.x() * 1000.0, est->pos_m.y() * 1000.0);
+          std::fflush(stdout);
+          return true;
+        }
+      } else {
+        still_since = -1.0;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    std::printf("공이 보이지 않거나 멈추지 않았습니다 (%.0f초). 다시 놓아 주세요\n", kWaitSec);
+  }
+}
+
 int Run(int argc, char** argv) {
   if (argc < 2) throw std::invalid_argument("사용법: tilt_speed plan|go [--인자 값]");
-  const Args args = ParseArgs(argc, argv, 2, {"udp", "ball"});
+  const Args args = ParseArgs(argc, argv, 2, {"udp", "ball", "wait-ball"});
   if (args.count("video") && !args.count("ball")) throw std::invalid_argument("--video는 --ball과 같이 준다");
+  const bool wait_ball = args.count("wait-ball") > 0;
+  if (wait_ball && !args.count("ball")) throw std::invalid_argument("--wait-ball은 --ball과 같이 준다");
   const Settings s = MakeSettings(argv[1], args);
 
   Arm arm[2];
@@ -322,7 +381,7 @@ int Run(int argc, char** argv) {
 
   const auto timeline = control::BuildTimeline(s.profile, s.hold_sec);
   const control::TiltProfilePlayer profile_player(timeline);
-  const LeveledPlayer player(profile_player, s.level_rad, s.level_rate_deg);
+  const LeveledPlayer player(profile_player, s.level_rad, s.level_rate_deg, !wait_ball);
   std::printf("프로필 %zu개, 예상 %.1f초, 전송 %s, 한계: 기울기 ±%.1f° 속도 %.1f°/s\n", s.profile.size(), player.Duration(),
               s.comm ? "UDP" : "XML-RPC", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec));
   if (!s.go) {
@@ -345,6 +404,28 @@ int Run(int argc, char** argv) {
   const auto start_reason = safety.Start({0.0, 0.0}, t_start);
   if (start_reason != control::StopReason::kNone) {
     throw std::runtime_error("SafetyFilter 시작 거부: 이유 " + std::to_string(static_cast<int>(start_reason)));
+  }
+
+  if (wait_ball) {
+    // 보정 자세로 옮겨 멈춘 뒤(기록하지 않음) 공을 기다린다. 서보를 끝낸 동안 팔은 그 자세에 머문다
+    const control::TiltProfilePlayer none({});
+    if (s.level_rad.cwiseAbs().maxCoeff() > 0.0) {
+      std::printf("수평 보정 자세로 이동: pitch %+.2f° roll %+.2f° (%.1f°/s)\n", RadToDeg(s.level_rad[0]), RadToDeg(s.level_rad[1]), s.level_rate_deg);
+      std::fflush(stdout);
+      io::CsvLog lead_log;
+      const LoopResult lead = RunLoop(s, arm, safety, LeveledPlayer(none, s.level_rad, s.level_rate_deg, true, false), *camera, imu.get(), lead_log);
+      if (!lead.why.empty()) throw std::runtime_error("수평 보정 자세로 가다 멈춤: " + lead.why);
+    }
+    if (!WaitForBall(*camera)) {
+      if (s.level_rad.cwiseAbs().maxCoeff() > 0.0) {
+        StartSafety(arm, safety, s.level_rad);
+        io::CsvLog back_log;
+        const LoopResult back = RunLoop(s, arm, safety, LeveledPlayer(none, s.level_rad, s.level_rate_deg, false, true), *camera, imu.get(), back_log);
+        std::printf("그만둠: 명령 0°로 돌아옴%s\n", back.why.empty() ? "" : (" (멈춤: " + back.why + ")").c_str());
+      }
+      return 0;
+    }
+    StartSafety(arm, safety, s.level_rad);
   }
 
   io::CsvLog log;
