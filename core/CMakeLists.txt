@@ -86,6 +86,7 @@ if(TWINTILT_BUILD_BOARD_POSE)
     src/vision/camera_calibration.cpp
     src/vision/camera_settings.cpp
     src/vision/vision_config.cpp
+    src/vision/frame_recorder.cpp
   )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
