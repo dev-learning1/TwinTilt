@@ -15,7 +15,8 @@ endif()
 # IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp),
 # 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp),
 # 기울기 시험 프로필(control/tilt_profile.cpp), CSV 기록기(io/csv_log.cpp),
-# OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp)
+# OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp),
+# 실제 로봇 에피소드 판정(real/episode_judge.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -29,6 +30,7 @@ add_library(twintilt_core_cpp STATIC
   src/sensing/imu_serial.cpp
   src/vision/ball_kalman.cpp
   src/vision/pinhole_board_projection.cpp
+  src/real/episode_judge.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp
@@ -63,11 +65,11 @@ if(NOT yaml-cpp_FOUND OR NOT TWINTILT_BUILD_VISION)
   set(_board_pose_default OFF)
 endif()
 
-# 실제 로봇 설정(configs/real.yaml) 읽기. 로봇에 붙는 실행 파일(tilt_speed, run_real)이 IP를 여기서 얻는다
+# 실제 로봇 설정(configs/real.yaml)과 미로 파일(configs/mazes/*.yaml) 읽기. 로봇에 붙는 실행 파일(tilt_speed, run_real)이 쓴다
 if(yaml-cpp_FOUND)
-  add_library(twintilt_real_config STATIC src/io/real_config.cpp)
+  add_library(twintilt_real_config STATIC src/io/real_config.cpp src/io/maze_file.cpp)
   target_include_directories(twintilt_real_config PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  target_link_libraries(twintilt_real_config PRIVATE yaml-cpp twintilt_warnings)
+  target_link_libraries(twintilt_real_config PUBLIC twintilt_core_cpp PRIVATE yaml-cpp twintilt_warnings)
 endif()
 option(TWINTILT_BUILD_BOARD_POSE "ArUco 판 자세 라이브러리 twintilt_board_pose 빌드" ${_board_pose_default})
 if(NOT TWINTILT_BUILD_BOARD_POSE)
@@ -95,10 +97,6 @@ if(TWINTILT_BUILD_BOARD_POSE)
   )
 endif()
 
-# 실행 파일 calib (카메라 보정 도구)
-if(TWINTILT_BUILD_VISION AND TWINTILT_BUILD_BOARD_POSE)
-  add_subdirectory(apps)
-endif()
 
 # ONNX 정책 실행 (기능 18, run_real). ONNX Runtime C++ 배포판이 필요하다: 공식 빌드
 # (github.com/microsoft/onnxruntime/releases, onnxruntime-linux-x64-<버전>.tgz)를 받아 풀고
@@ -140,6 +138,11 @@ if(TWINTILT_BUILD_POLICY)
     PUBLIC twintilt_core_cpp
     PRIVATE twintilt_onnxruntime twintilt_warnings
   )
+endif()
+
+# 실행 파일: calib (카메라 보정 도구), tilt_speed·plate_ctl·run_real (실제 로봇). run_real이 twintilt_policy를 쓰므로 그 뒤에 둔다
+if(TWINTILT_BUILD_VISION AND TWINTILT_BUILD_BOARD_POSE)
+  add_subdirectory(apps)
 endif()
 
 if(TWINTILT_BUILD_PYTHON)

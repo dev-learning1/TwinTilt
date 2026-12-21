@@ -15,6 +15,7 @@ add_executable(twintilt_core_tests
   test_tilt_profile.cpp
   test_csv_log.cpp
   test_pinhole_board_projection.cpp
+  test_episode_judge.cpp
 )
 target_link_libraries(twintilt_core_tests PRIVATE twintilt_core_cpp twintilt_warnings GTest::gtest_main)
 gtest_discover_tests(twintilt_core_tests)
@@ -40,11 +41,12 @@ endif()
 
 # 실제 로봇 설정 읽기 시험
 if(TARGET twintilt_real_config)
-  add_executable(twintilt_real_config_tests test_real_config.cpp)
+  add_executable(twintilt_real_config_tests test_real_config.cpp test_maze_file.cpp)
   target_link_libraries(twintilt_real_config_tests
     PRIVATE twintilt_real_config twintilt_warnings GTest::gtest_main)
   target_compile_definitions(twintilt_real_config_tests
-    PRIVATE TWINTILT_REAL_YAML="${PROJECT_SOURCE_DIR}/configs/real.yaml")
+    PRIVATE TWINTILT_REAL_YAML="${PROJECT_SOURCE_DIR}/configs/real.yaml"
+            TWINTILT_REAL_MAZE_YAML="${PROJECT_SOURCE_DIR}/configs/mazes/real.yaml")
   gtest_discover_tests(twintilt_real_config_tests)
 endif()
 
@@ -54,7 +56,7 @@ if(TWINTILT_BUILD_BOARD_POSE)
   find_package(OpenCV 4 REQUIRED COMPONENTS imgcodecs)
   add_executable(twintilt_board_pose_tests test_board_pose.cpp test_camera_calibration.cpp test_board_tilt.cpp test_camera_settings.cpp test_vision_config.cpp test_frame_recorder.cpp)
   target_link_libraries(twintilt_board_pose_tests
-    PRIVATE twintilt_board_pose opencv_imgproc opencv_imgcodecs yaml-cpp twintilt_warnings GTest::gtest_main)
+    PRIVATE twintilt_board_pose opencv_imgproc opencv_imgcodecs opencv_videoio yaml-cpp twintilt_warnings GTest::gtest_main)
   target_compile_definitions(twintilt_board_pose_tests
     PRIVATE TWINTILT_BOARD_MARKERS_YAML="${PROJECT_SOURCE_DIR}/configs/board_markers.yaml"
             TWINTILT_VISION_YAML="${PROJECT_SOURCE_DIR}/configs/vision.yaml"
