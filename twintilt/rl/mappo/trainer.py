@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,9 @@ RESUMABLE_KEYS = {
     "total_steps",
     "eval_every_steps",
     "eval_episodes",
+    "prior_stage_eval_episodes",
+    "best_min_prior_success",
+    "select_seed_offset",
     "checkpoint_every_steps",
     "torch_threads",
 }
@@ -53,6 +57,7 @@ class MappoTrainer:
         eval_env_fn: Callable[[], MazeTiltMultiEnv] | None = None,
         curriculum: CurriculumScheduler | None = None,
         randomize: dict[str, Any] | None = None,
+        prior_eval_env_fns: Mapping[int, Callable[[], MazeTiltMultiEnv]] | None = None,
     ) -> None:
         """
         Args:
@@ -61,6 +66,9 @@ class MappoTrainer:
             curriculum: 커리큘럼 스케줄러. None이면 env_fn의 미로 하나로 학습한다.
             randomize: 학습 환경의 도메인 랜덤화 설정(`RandomizationConfig.to_dict()`). 끄면 None.
                 체크포인트에 기록하고, 이어 학습할 때 다르면 거절한다. 환경은 env_fn이 만든다.
+            prior_eval_env_fns: 앞 단계 번호 → 그 단계 평가 환경을 만드는 함수. 주면 평가마다 앞 단계도
+                평가해, 성공률이 `best_min_prior_success` 아래인 체크포인트는 best로 고르지 않는다
+                (모두 아래이면 기존 기준). None이면 앞 단계를 평가하지 않는다.
         """
         self.config = config
         self.randomize = randomize
@@ -91,6 +99,9 @@ class MappoTrainer:
         )
         self.vec_env = SerialVecEnv(env_fn, config.n_envs, base_seed=seed * 1000)
         self.eval_env = (eval_env_fn or env_fn)()
+        self.prior_eval_envs = {
+            stage: make() for stage, make in (prior_eval_env_fns or {}).items()
+        }
         self._adapter = MappoLoggerAdapter(logger)
         self.global_step = 0
         self.best: EvalResult | None = None
@@ -203,6 +214,10 @@ class MappoTrainer:
     def update(self) -> dict[str, float]:
         """모은 표본으로 epochs × num_minibatches번 갱신한다. 반환: 손실 태그 → 평균값."""
         config = self.config
+        progress = min(1.0, self.global_step / config.total_steps)
+        lr = config.lr * (1.0 - (1.0 - config.lr_final_fraction) * progress)
+        for group in self.optimizer.param_groups:
+            group["lr"] = lr
         if self.value_norm is not None:
             self.value_norm.update(self.buffer.returns)
         totals = dict.fromkeys(
@@ -251,7 +266,11 @@ class MappoTrainer:
         return {tag: value / count for tag, value in totals.items()}
 
     def run_evaluation(self) -> EvalResult:
-        """결정적 평가를 기록하고, 가장 좋으면 best.pt를 저장한다."""
+        """결정적 평가를 기록하고, 가장 좋으면 best.pt를 저장한다.
+
+        앞 단계 평가가 있으면 그 성공률 중 가장 낮은 값이 `best_min_prior_success` 이상일 때만
+        조건을 채운 것으로 본다. 채운 체크포인트가 하나라도 있으면 그중에서 best를 고른다.
+        """
         result = evaluate(
             self.policy, self.eval_env, self.config.eval_episodes, self.config.eval_seed
         )
@@ -259,6 +278,24 @@ class MappoTrainer:
         self.logger.log_scalar(Tags.EVAL_SUCCESS_RATE, result.success_rate, step)
         if not math.isnan(result.mean_time_sec):
             self.logger.log_scalar(Tags.EVAL_MEAN_TIME_SEC, result.mean_time_sec, step)
+        if self.prior_eval_envs:
+            prior = {}
+            for stage, env in self.prior_eval_envs.items():
+                prior[stage] = evaluate(
+                    self.policy,
+                    env,
+                    self.config.prior_stage_eval_episodes,
+                    self.config.eval_seed,
+                ).success_rate
+                self.logger.log_scalar(
+                    Tags.eval_prior_success_rate(stage), prior[stage], step
+                )
+            lowest = min(prior.values())
+            result = dataclasses.replace(
+                result,
+                prior_min_success=lowest,
+                qualified=lowest >= self.config.best_min_prior_success,
+            )
         if result.is_better_than(self.best):
             self.best = result
             self.save(self.checkpoint_dir / BEST_CHECKPOINT)

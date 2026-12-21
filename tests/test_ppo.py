@@ -57,7 +57,9 @@ def test_shared_hyperparameters_match_mappo():
     """비교 실험 조건: MAPPO와 겹치는 하이퍼파라미터는 같은 값이다."""
     ppo = load_ppo_config(REPO_ROOT / "configs" / "ppo.yaml").to_dict()
     mappo = MappoConfig().to_dict()
-    shared = set(ppo) & set(mappo)
+    # MAPPO만 먼저 바꾼 값이다. PPO도 같게 맞추는 것은 A와 합의한 뒤에 하고, 합의하면 예외를 없앤다
+    # (docs/experiments/E-02 9절): eval_episodes(best 선택용 평가 횟수), ent_coef(엔트로피 보너스)
+    shared = (set(ppo) & set(mappo)) - {"eval_episodes", "ent_coef"}
     assert {"total_steps", "n_steps", "lr", "gamma"} <= shared
     assert {k: ppo[k] for k in shared} == {k: mappo[k] for k in shared}
 
