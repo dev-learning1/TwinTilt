@@ -4,9 +4,7 @@
 //   calib check   --device <장치> --intrinsics calib_d435.json [--markers configs/board_markers.yaml] [--maze configs/mazes/real.yaml] [--vision configs/vision.yaml]
 // capture·check 창에서 q를 누르면 끝난다. capture는 s를 누르면 지금 장면을 저장한다.
 // 카메라 설정(fps·화이트밸런스·노출)은 --vision 파일의 camera 절을 따른다.
-// check는 run_real과 같은 BallTracker로 공을 찾는다 (판 영역 안만 찾고 판 밖 검출은 버림).
-#include <yaml-cpp/yaml.h>
-
+// check는 run_real과 같은 BallTracker로 공을 찾는다 (판 영역 안만 찾고 판 밖 검출은 버림). 공 추적 설정도 --vision 파일을 따른다.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -25,6 +23,7 @@
 #include "twintilt/vision/board_pose.hpp"
 #include "twintilt/vision/camera_calibration.hpp"
 #include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/vision_config.hpp"
 
 namespace fs = std::filesystem;
 using namespace twintilt::vision;
@@ -40,23 +39,6 @@ std::string Require(const Args& args, const std::string& key) {
   const auto it = args.find(key);
   if (it == args.end()) throw std::invalid_argument("--" + key + " 인자가 필요합니다");
   return it->second;
-}
-
-// 판 크기와 공 반지름은 미로 파일에서 읽는다 (한 곳에서만 관리한다)
-struct BoardSpec {
-  Eigen::Vector2d size_m;
-  double ball_radius_m;
-};
-
-BoardSpec LoadBoardSpec(const std::string& maze_path) {
-  const YAML::Node root = YAML::LoadFile(maze_path);
-  const auto size = root["board_size_m"].as<std::vector<double>>();
-  if (size.size() != 2) throw std::invalid_argument("board_size_m은 [X, Y]여야 합니다");
-  const double radius = root["ball_radius_m"].as<double>();
-  if (!(size[0] > 0.0 && size[1] > 0.0 && radius > 0.0)) {
-    throw std::invalid_argument("판 크기와 공 반지름은 양수여야 합니다: " + maze_path);
-  }
-  return {{size[0], size[1]}, radius};
 }
 
 // 장치 번호는 컴퓨터마다 달라 인자로 받는다 (CONVENTIONS.md 6.2절). 카메라 설정은 vision.yaml에서 읽는다
@@ -178,12 +160,10 @@ int Check(const Args& args) {
   const std::string markers =
       args.count("markers") ? args.at("markers") : "configs/board_markers.yaml";
   BoardPoseEstimator estimator(LoadBoardPoseConfig(markers), calibration.camera);
-  const BoardSpec board_spec = LoadBoardSpec(
-      args.count("maze") ? args.at("maze") : "configs/mazes/real.yaml");
-  PinholeBoardProjection projection(calibration.camera, board_spec.ball_radius_m);
-  BallTrackerConfig tracker_config;
-  tracker_config.board_size_m = board_spec.size_m;
-  tracker_config.ball_radius_m = board_spec.ball_radius_m;
+  // 공 추적 설정은 vision.yaml(검출·칼만), 판 크기와 공 반지름은 미로 파일에서 읽는다
+  const BallTrackerConfig tracker_config = LoadBallTrackerConfig(
+      args.count("vision") ? args.at("vision") : "configs/vision.yaml", args.count("maze") ? args.at("maze") : "configs/mazes/real.yaml");
+  PinholeBoardProjection projection(calibration.camera, tracker_config.ball_radius_m);
   BallTracker tracker(tracker_config);
   cv::VideoCapture camera = OpenCameraFromArgs(args);
   const auto start = std::chrono::steady_clock::now();

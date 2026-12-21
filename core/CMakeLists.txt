@@ -59,7 +59,7 @@ endif()
 find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio)
 set(_board_pose_default ${OpenCV_FOUND})
 find_package(yaml-cpp QUIET)
-if(NOT yaml-cpp_FOUND)
+if(NOT yaml-cpp_FOUND OR NOT TWINTILT_BUILD_VISION)
   set(_board_pose_default OFF)
 endif()
 
@@ -74,6 +74,10 @@ if(NOT TWINTILT_BUILD_BOARD_POSE)
   message(STATUS "twintilt_board_pose를 빌드하지 않습니다 (OpenCV aruco(libopencv-contrib-dev)와 libyaml-cpp-dev 필요)")
 endif()
 if(TWINTILT_BUILD_BOARD_POSE)
+  # BoardTiltCamera가 같은 프레임으로 공도 추적하므로 twintilt_vision(BallTracker)이 필요하다
+  if(NOT TWINTILT_BUILD_VISION)
+    message(FATAL_ERROR "TWINTILT_BUILD_BOARD_POSE에는 TWINTILT_BUILD_VISION이 필요합니다")
+  endif()
   find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio)
   find_package(yaml-cpp REQUIRED)
   add_library(twintilt_board_pose STATIC
@@ -81,10 +85,11 @@ if(TWINTILT_BUILD_BOARD_POSE)
     src/vision/board_tilt_camera.cpp
     src/vision/camera_calibration.cpp
     src/vision/camera_settings.cpp
+    src/vision/vision_config.cpp
   )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
-    PUBLIC twintilt_core_cpp opencv_core opencv_aruco opencv_videoio
+    PUBLIC twintilt_core_cpp twintilt_vision opencv_core opencv_aruco opencv_videoio
     PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
   )
 endif()
