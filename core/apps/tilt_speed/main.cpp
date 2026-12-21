@@ -6,7 +6,8 @@
 //                 [--markers configs/board_markers.yaml] [--udp] [--hold-sec 0.5] [--max-tilt-deg 6]
 //                 [--max-joint-speed-deg 60] [--max-hand-speed 0.10] [--max-dev-deg 5]
 //                 [--imu /dev/ttyACM0 [--imu-settle-sec 1] [--imu-zero-sec 2] [--imu-min-lift-mm 20] [--poses 파일 | --seat-z-l N --seat-z-r N]]
-//                 [--ball [--maze configs/mazes/real.yaml]]
+//                 [--ball [--maze configs/mazes/real.yaml]] [--video 파일.avi]
+//                 [--level-pitch-deg 1.0 --level-roll-deg 1.3 [--level-rate-deg 2]]
 //   공통: [--real-config <파일>]  # 두 팔의 IP (기본: configs/local/real.yaml → configs/real.yaml)
 //         [--vision configs/vision.yaml]  # 카메라 설정(fps·화이트밸런스·노출)과 공 추적 설정
 //
@@ -14,6 +15,12 @@
 // 마지막에 카메라를 연 프로그램을 따라간다 (calib 뒤면 60 fps 수동, 아니면 30 fps 자동). 그래서 늘 파일대로 연다.
 // --ball을 주면 같은 카메라 프레임으로 공도 추적해 기록한다 (run_real과 같은 BallTracker, 설정은 --vision과 --maze).
 // 판을 기울여 공을 굴리며 공 추적·카메라 기울기·IMU 기울기를 같은 시간축에 남기는 실물 공 추적 시험용이다.
+// --video를 주면 카메라 영상(MJPG, 60 fps 전부, 공 검출 원 표시)과 프레임 목록(<파일>.frames.csv)도 남긴다.
+//
+// 수평 보정 (--level-pitch-deg, --level-roll-deg, 축마다 ±3°): 명령 0°가 중력 기준 수평이 아닐 때 수평이 되는 명령 기울기
+// (run_real과 같은 값, 12.21 실측 1.0 / 1.3). 주면 프로필 앞에 판을 이 자세까지 --level-rate-deg(기본 2°/s)로 옮겨 1초 쉬고,
+// 프로필은 이 자세를 0으로 삼아 돌고, 끝나면 1초 쉰 뒤 같은 속도로 명령 0°로 돌아온다. --max-tilt-deg는 이 자세 기준이다.
+// IMU 영점은 그대로 명령 0°에서 잡는다 (기록하는 IMU 기울기는 명령 0° 기준). 기록의 cmd_pitch·cmd_roll은 보정을 더한 실제 명령이다.
 //
 // --imu의 영점은 판을 쥐고 받침에서 --imu-min-lift-mm 이상 든 상태에서만 잰다 (아니면 영점을 잡지 않고 거부한다).
 // 받침 위 영점은 들었다 내리면 pitch가 0.12~0.16° 달라지고, 30 mm 들면 roll이 0.47° 바뀌기 때문이다 (docs/troubleshooting TS-HW-03).
@@ -51,6 +58,7 @@
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
 #include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/frame_recorder.hpp"
 #include "twintilt/vision/vision_config.hpp"
 
 using namespace twintilt;
@@ -72,6 +80,52 @@ struct Settings {
   io::Fr5Network net;  // 두 팔의 IP (arm_l, arm_r). 소스에 쓰지 않고 configs/real.yaml에서 읽는다
   vision::CameraSettings camera;               // --vision의 camera 절
   std::optional<vision::BallTrackerConfig> ball;  // --ball일 때만
+  Eigen::Vector2d level_rad = Eigen::Vector2d::Zero();  // 수평 보정 (pitch, roll)
+  double level_rate_deg = 2.0;                          // 수평 보정 자세로 가고 올 때 속도 [°/s]
+};
+
+// 프로필 앞뒤에 수평 보정 자세로 가고 오는 구간을 붙인 목표. 보정이 0이면 프로필과 같다
+class LeveledPlayer {
+ public:
+  static constexpr double kSettleSec = 1.0;  // 보정 자세에 닿은 뒤·프로필이 끝난 뒤 쉬는 시간
+
+  LeveledPlayer(const control::TiltProfilePlayer& profile, const Eigen::Vector2d& level_rad, double rate_deg)
+      : profile_(profile), level_(level_rad) {
+    const double span_deg = RadToDeg(level_rad.cwiseAbs().maxCoeff());
+    if (span_deg > 0.0) {
+      ramp_sec_ = span_deg / rate_deg;
+      settle_sec_ = kSettleSec;
+    }
+  }
+  double Duration() const { return profile_.Duration() + 2.0 * (ramp_sec_ + settle_sec_); }
+
+  control::TiltProfilePlayer::Target At(double t) const {
+    control::TiltProfilePlayer::Target out;
+    const double lead = ramp_sec_ + settle_sec_;
+    if (t < ramp_sec_) {
+      out.tilt_rad = level_ * (t / ramp_sec_);
+    } else if (t < lead) {
+      out.tilt_rad = level_;
+    } else if (t - lead < profile_.Duration()) {
+      out.tilt_rad = level_ + profile_.At(t - lead).tilt_rad;
+    } else {
+      const double tail = t - lead - profile_.Duration();
+      if (tail < settle_sec_) {
+        out.tilt_rad = level_;
+      } else if (tail - settle_sec_ < ramp_sec_) {
+        out.tilt_rad = level_ * (1.0 - (tail - settle_sec_) / ramp_sec_);
+      } else {
+        out.done = true;  // 목표는 명령 0°
+      }
+    }
+    return out;
+  }
+
+ private:
+  const control::TiltProfilePlayer& profile_;
+  Eigen::Vector2d level_;
+  double ramp_sec_ = 0.0;
+  double settle_sec_ = 0.0;
 };
 
 Settings MakeSettings(const std::string& mode, const Args& args) {
@@ -94,9 +148,13 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
     need_amp = std::max(need_amp, seg.amp_deg);
   }
   if (need_amp > s.max_tilt_deg) throw std::invalid_argument("진폭이 --max-tilt-deg보다 큽니다");
+  s.level_rad = {DegToRad(GetNumber(args, "level-pitch-deg", "0")), DegToRad(GetNumber(args, "level-roll-deg", "0"))};
+  if (!(s.level_rad.allFinite() && s.level_rad.cwiseAbs().maxCoeff() <= DegToRad(3.0))) throw std::invalid_argument("수평 보정은 축마다 ±3° 안");
+  s.level_rate_deg = GetNumber(args, "level-rate-deg", "2");
+  if (!(s.level_rate_deg > 0.0 && s.level_rate_deg <= 20.0)) throw std::invalid_argument("--level-rate-deg는 (0, 20]");
   s.safety.control_period_sec = kPeriodSec;
-  s.safety.max_tilt_rad = DegToRad(s.max_tilt_deg);
-  s.safety.max_tilt_rate_rad_per_sec = DegToRad(need_rate * 1.05);  // 시험 속도를 가리지 않게
+  s.safety.max_tilt_rad = DegToRad(s.max_tilt_deg) + s.level_rad.cwiseAbs().maxCoeff();
+  s.safety.max_tilt_rate_rad_per_sec = DegToRad(std::max(need_rate, s.level_rate_deg) * 1.05);  // 시험 속도를 가리지 않게
   // 20°/s를 넘는 속도를 시험하려면 관절·끝점 속도 한계를 일부러 올려야 한다 (기본 60°/s, 0.10 m/s)
   s.safety.max_joint_speed_rad_per_sec = DegToRad(GetNumber(args, "max-joint-speed-deg", "60"));
   s.safety.max_hand_speed_mps = GetNumber(args, "max-hand-speed", "0.10");
@@ -111,10 +169,17 @@ bool CheckIkPlan(const Settings& s, const control::IkController& ik, const contr
   MaxJointChange(ik0, seed, diff_deg);
   std::printf("IK(기울기 0) 상태 %d, 측정 관절과 차이 arm_l %.3f° arm_r %.3f° (허용 %.1f°)\n",
               static_cast<int>(ik0.status), diff_deg[0], diff_deg[1], RadToDeg(s.safety.start_tolerance_rad));
+  bool level_ok = true;
+  if (s.level_rad.cwiseAbs().maxCoeff() > 0.0) {
+    const auto r = ik.Solve(s.level_rad, seed);
+    level_ok = r.status == control::IkStatus::kOk;
+    std::printf("수평 보정 pitch %+.2f° roll %+.2f°: IK 상태 %d (프로필은 이 자세 기준)\n", RadToDeg(s.level_rad[0]),
+                RadToDeg(s.level_rad[1]), static_cast<int>(r.status));
+  }
   for (const auto& seg : s.profile) {
     for (double sign : {1.0, -1.0}) {
-      Eigen::Vector2d tilt = Eigen::Vector2d::Zero();
-      tilt[static_cast<int>(seg.axis)] = DegToRad(sign * seg.amp_deg);
+      Eigen::Vector2d tilt = s.level_rad;
+      tilt[static_cast<int>(seg.axis)] += DegToRad(sign * seg.amp_deg);
       const auto r = ik.Solve(tilt, seed);
       double moved[2];
       MaxJointChange(r, seed, moved);
@@ -123,7 +188,7 @@ bool CheckIkPlan(const Settings& s, const control::IkController& ik, const contr
                   static_cast<int>(r.status), moved[0], moved[1]);
     }
   }
-  return ik0.status == control::IkStatus::kOk && diff_deg[0] <= 1.0 && diff_deg[1] <= 1.0;
+  return ik0.status == control::IkStatus::kOk && level_ok && diff_deg[0] <= 1.0 && diff_deg[1] <= 1.0;
 }
 
 
@@ -172,7 +237,7 @@ void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd
 }
 
 // 프로필을 다 돌거나 이상이 생길 때까지 8 ms마다 명령을 보낸다. 이상이 있으면 why에 이유를 적고 멈춘다
-LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, const control::TiltProfilePlayer& player,
+LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, const LeveledPlayer& player,
                    vision::BoardTiltCamera& camera, sensing::ImuSerialReader* imu, io::CsvLog& log) {
   using Clock = std::chrono::steady_clock;
   LoopResult result;
@@ -210,7 +275,7 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
     // 센서 점검 (이상이 있어도 이 주기는 기록하고 다음 주기에서 멈춘다)
     const vision::BoardTilt cam = camera.Latest();
     if (now - cam.t > 0.5) why = "카메라에서 판을 놓침";
-    else if (std::hypot(cam.a_deg, cam.b_deg) > s.max_tilt_deg + 2.0) why = "카메라 기울기가 한계를 넘음";
+    else if (std::hypot(cam.a_deg, cam.b_deg) > RadToDeg(s.safety.max_tilt_rad) + 2.0) why = "카메라 기울기가 한계를 넘음";
     sensing::ImuSerialReader::Reading imu_reading;
     if (imu) {
       imu_reading = imu->Latest();
@@ -247,6 +312,7 @@ LoopResult RunLoop(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safe
 int Run(int argc, char** argv) {
   if (argc < 2) throw std::invalid_argument("사용법: tilt_speed plan|go [--인자 값]");
   const Args args = ParseArgs(argc, argv, 2, {"udp", "ball"});
+  if (args.count("video") && !args.count("ball")) throw std::invalid_argument("--video는 --ball과 같이 준다");
   const Settings s = MakeSettings(argv[1], args);
 
   Arm arm[2];
@@ -255,7 +321,8 @@ int Run(int argc, char** argv) {
   const bool start_ok = CheckIkPlan(s, control::IkController(ik_cfg), seed);
 
   const auto timeline = control::BuildTimeline(s.profile, s.hold_sec);
-  const control::TiltProfilePlayer player(timeline);
+  const control::TiltProfilePlayer profile_player(timeline);
+  const LeveledPlayer player(profile_player, s.level_rad, s.level_rate_deg);
   std::printf("프로필 %zu개, 예상 %.1f초, 전송 %s, 한계: 기울기 ±%.1f° 속도 %.1f°/s\n", s.profile.size(), player.Duration(),
               s.comm ? "UDP" : "XML-RPC", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec));
   if (!s.go) {
@@ -282,7 +349,21 @@ int Run(int argc, char** argv) {
 
   io::CsvLog log;
   log.Reserve(static_cast<size_t>((player.Duration() + 4.0) / kPeriodSec) + 100, (imu ? 80 : 64) + (s.ball ? 11 : 0));
+  std::shared_ptr<vision::FrameRecorder> recorder;
+  if (args.count("video")) {
+    // 벽 반발처럼 빠른 장면을 보려고 60 fps 프레임을 모두 쓴다
+    const double fps = s.camera.fps.value_or(60.0);
+    recorder = std::make_shared<vision::FrameRecorder>(Get(args, "video", "tilt.avi"), fps, s.camera.width, s.camera.height, 1);
+    camera->SetRecorder(recorder);
+  }
   const LoopResult result = RunLoop(s, arm, safety, player, *camera, imu.get(), log);
+  if (recorder) {
+    camera->SetRecorder(nullptr);
+    const int64_t dropped = recorder->dropped();
+    const std::string video_path = recorder->path();
+    recorder.reset();
+    std::printf("영상: %s (버린 프레임 %lld)\n", video_path.c_str(), static_cast<long long>(dropped));
+  }
 
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   for (int a = 0; a < 2; ++a) arm[a].Read();
