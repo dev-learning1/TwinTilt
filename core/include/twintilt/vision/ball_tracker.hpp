@@ -63,6 +63,8 @@ class BallTracker {
   }
 
   const BallTrackerConfig& config() const noexcept { return config_; }
+  // 칼만 필터 상태 (다른 스레드에 복사해 넘길 때 쓴다)
+  const BallKalman& kalman() const noexcept { return kalman_; }
 
  private:
   // 판 영역을 영상에 투영한 외접 사각형 (영상 안으로 자름. 판이 영상 밖이면 빈 사각형).

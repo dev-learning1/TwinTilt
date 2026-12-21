@@ -40,6 +40,21 @@ if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
     target_include_directories(plate_ctl SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
     target_link_libraries(plate_ctl PRIVATE twintilt_core_cpp twintilt_real_config yaml-cpp twintilt_warnings "${_fairino_lib}" pthread)
     set_target_properties(plate_ctl PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
+
+    # run_real: 정책(ONNX)으로 실제 미로판을 기울인다 (기능 18). ONNX Runtime이 있어야 빌드한다
+    if(TARGET twintilt_policy)
+      add_executable(run_real run_real.cpp)
+      target_include_directories(run_real PRIVATE tilt_speed)
+      target_include_directories(run_real SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
+      target_link_libraries(run_real
+        PRIVATE twintilt_core_cpp twintilt_board_pose twintilt_real_config twintilt_policy yaml-cpp opencv_videoio opencv_imgproc
+                twintilt_warnings "${_fairino_lib}" pthread
+      )
+      get_filename_component(_ort_lib_dir "${ONNXRUNTIME_LIBRARY}" DIRECTORY)
+      set_target_properties(run_real PROPERTIES BUILD_RPATH "${_fairino_lib_dir};${_ort_lib_dir}")
+    else()
+      message(STATUS "run_real을 빌드하지 않습니다 (ONNX Runtime 필요: -DONNXRUNTIME_DIR=<경로>)")
+    endif()
   else()
     message(STATUS "tilt_speed를 빌드하지 않습니다 (${FAIRINO_SDK_DIR}/lib/libfairino.so.x.y.z 없음)")
   endif()

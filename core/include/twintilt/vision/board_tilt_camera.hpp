@@ -15,6 +15,7 @@
 #include "twintilt/vision/board_pose.hpp"
 #include "twintilt/vision/camera_calibration.hpp"
 #include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/frame_recorder.hpp"
 #include "twintilt/vision/pinhole_board_projection.hpp"
 
 namespace twintilt::vision {
@@ -63,8 +64,14 @@ class BoardTiltCamera {
   bool Ready() const noexcept { return ready_; }
   // 마지막 프레임의 공 추적 결과. 공 추적을 켜지 않았으면 기본값(frame 0)
   BallSample LatestBall() const;
+  // t_sec 시각(twintilt::MonotonicSec)으로 예측한 공 상태. 제어 루프가 카메라 지연만큼 앞으로 예측해 쓴다
+  // (BallKalman::Estimate). 공을 놓쳤거나 공 추적을 켜지 않았으면 std::nullopt
+  std::optional<BallEstimate> EstimateBall(double t_sec) const;
   // 장치에 실제로 적용된 카메라 설정 (연 직후의 DescribeCamera)
   const std::string& Description() const noexcept { return description_; }
+  // 프레임마다 recorder에 넘긴다 (공 검출 위치 포함). nullptr이면 멈춘다. 다른 스레드에서 불러도 된다.
+  // 끝낼 때 nullptr로 바꾼 뒤 recorder를 없애면 남은 프레임을 다 쓰고 닫는다
+  void SetRecorder(std::shared_ptr<FrameRecorder> recorder);
 
  private:
   void Run();
@@ -78,6 +85,10 @@ class BoardTiltCamera {
   std::unique_ptr<PinholeBoardProjection> projection_;
   std::unique_ptr<BallTracker> tracker_;
   int64_t frames_ = 0;
+  // 마지막 프레임의 공 검출과 반영 여부 (카메라 스레드만 쓴다. 녹화용)
+  std::optional<BallDetection> last_detection_;
+  bool last_measured_ = false;
+  std::shared_ptr<FrameRecorder> recorder_;  // mutex_로 보호
   const int reference_frames_;
   Eigen::Matrix3d r0_ = Eigen::Matrix3d::Identity();
   std::atomic<bool> stop_{false};
@@ -85,6 +96,7 @@ class BoardTiltCamera {
   mutable std::mutex mutex_;
   BoardTilt latest_;
   BallSample latest_ball_;
+  BallKalman ball_kalman_;  // 마지막 프레임 처리 뒤 칼만 필터의 복사본 (mutex_로 보호)
   std::thread thread_;
 };
 
