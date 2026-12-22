@@ -8,6 +8,7 @@ import sys
 import pytest
 import yaml
 
+from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_single import MazeTiltSingleEnv
 from twintilt.envs.obs import load_env_config
 from twintilt.envs.randomize import load_randomize_config
@@ -193,7 +194,10 @@ def test_trainer_without_prior_stages_keeps_old_behaviour(tmp_path):
 
 
 def test_train_script_curriculum_evaluates_prior_stages(tmp_path, monkeypatch):
-    """scripts/train_ppo.py를 커리큘럼·랜덤화로 짧게 돌린다. 1~3단계도 평가하고 best에 남긴다."""
+    """scripts/train_ppo.py를 커리큘럼·랜덤화로 짧게 돌린다.
+
+    1~3단계도 평가해 best에 남기고, best 선택용 4단계 미로는 select_seed_offset부터 고른다.
+    """
     config = tmp_path / "ppo.yaml"
     small = dataclasses.replace(SMALL, total_steps=128, prior_stage_eval_episodes=1)
     config.write_text(yaml.safe_dump(small.to_dict()), encoding="utf-8")
@@ -205,7 +209,19 @@ def test_train_script_curriculum_evaluates_prior_stages(tmp_path, monkeypatch):
     argv = ["train_ppo.py", "--config", str(config), "--root", str(tmp_path)]
     argv += ["--exp-id", "t-dr", "--curriculum", "--randomize"]
     monkeypatch.setattr(sys, "argv", argv)
+    first_mazes = []
+
+    class RecordingTrainer(PpoTrainer):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _, info = self.eval_env.reset(seed=0)
+            first_mazes.append(info[InfoKeys.MAZE])
+
+    monkeypatch.setattr(script, "PpoTrainer", RecordingTrainer)
     script.main()
+    assert [m.endswith(f"seed{small.select_seed_offset}") for m in first_mazes] == [
+        True
+    ]
     (best,) = tmp_path.glob("ppo/env-v*/t-dr_s0/checkpoints/best.json")
     assert not math.isnan(load_checkpoint_meta(best)["best"]["prior_min_success"])
 
