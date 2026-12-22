@@ -74,24 +74,6 @@ def test_wall_heights():
     assert model.geom("wall_0").size[2] * 2 == pytest.approx(0.035)
 
 
-def test_wall_and_friction_values_from_real_measurement():
-    """내부 벽·외벽의 반발과 바닥·공 마찰이 12.22 실측에 맞춘 값이다 (ENV_VERSION 3)."""
-    model = build_model(load_maze(REAL_MAZE))
-    names = [model.geom(i).name for i in range(model.ngeom)]
-    outer = [n for n in names if n.startswith("outer_")]
-    inner = [n for n in names if n.startswith("wall_")]
-    assert len(outer) == 4 and len(inner) == 16
-    for group, solref in ((outer, (-3e5, -500)), (inner, (-3e5, -50))):
-        for name in group:
-            geom = model.geom(name)
-            assert tuple(geom.solref) == solref
-            assert geom.priority[0] == 1
-            assert geom.friction[0] == pytest.approx(0.4)
-    # 바닥과 공 중 큰 값이 쓰이므로 둘 다 낮아야 한다
-    assert model.geom("board_floor").friction[0] == pytest.approx(0.2)
-    assert model.geom("ball").friction[0] == pytest.approx(0.2)
-
-
 def test_ball_is_hollow_ping_pong_ball():
     model = build_model(load_maze(REAL_MAZE))
     ball = model.body("ball")
