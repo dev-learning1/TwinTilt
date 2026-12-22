@@ -1,10 +1,14 @@
 """단일 정책 PPO(twintilt.rl.ppo) 시험."""
 
 import dataclasses
+import importlib.util
 import math
+import sys
 
 import pytest
+import yaml
 
+from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_single import MazeTiltSingleEnv
 from twintilt.envs.obs import load_env_config
 from twintilt.envs.randomize import load_randomize_config
@@ -57,10 +61,15 @@ def test_shared_hyperparameters_match_mappo():
     """비교 실험 조건: MAPPO와 겹치는 하이퍼파라미터는 같은 값이다."""
     ppo = load_ppo_config(REPO_ROOT / "configs" / "ppo.yaml").to_dict()
     mappo = MappoConfig().to_dict()
-    # MAPPO만 먼저 바꾼 값이다. PPO도 같게 맞추는 것은 A와 합의한 뒤에 하고, 합의하면 예외를 없앤다
-    # (docs/experiments/E-02 9절): eval_episodes(best 선택용 평가 횟수), ent_coef(엔트로피 보너스)
-    shared = (set(ppo) & set(mappo)) - {"eval_episodes", "ent_coef"}
-    assert {"total_steps", "n_steps", "lr", "gamma"} <= shared
+    shared = set(ppo) & set(mappo)
+    assert {"total_steps", "n_steps", "lr", "gamma", "ent_coef"} <= shared
+    # best 선택 규칙도 같아야 한다
+    assert {
+        "eval_episodes",
+        "prior_stage_eval_episodes",
+        "best_min_prior_success",
+        "select_seed_offset",
+    } <= shared
     assert {k: ppo[k] for k in shared} == {k: mappo[k] for k in shared}
 
 
@@ -72,6 +81,10 @@ def test_config_rejects_missing_unknown_and_bad_keys():
         PpoConfig.from_dict({k: v for k, v in data.items() if k != "lr"})
     with pytest.raises(ValueError):
         PpoConfig.from_dict({**data, "num_minibatches": 3})  # 2048 / 3
+    with pytest.raises(ValueError):
+        PpoConfig.from_dict({**data, "best_min_prior_success": 1.5})
+    with pytest.raises(ValueError):
+        PpoConfig.from_dict({**data, "prior_stage_eval_episodes": 0})
     assert PpoConfig.from_dict({**data, "lr": "3e-4"}).lr == 3e-4
     assert PpoConfig().batch_size == 512
 
@@ -143,6 +156,74 @@ def test_evaluate_counts_success_from_exit():
     result = evaluate(Zero(), env, episodes=2, seed=0)
     assert result.success_rate == 1.0
     assert math.isclose(result.mean_time_sec, env.core.control_period_sec)
+
+
+@pytest.mark.parametrize(("threshold", "qualified"), [(0.0, True), (1.0, False)])
+def test_trainer_evaluates_prior_stages_and_gates_best(tmp_path, threshold, qualified):
+    """앞 단계도 평가하고, 기준 아래면 best 조건을 못 채운 것으로 기록한다 (MAPPO와 같은 규칙)."""
+    config = dataclasses.replace(
+        SMALL, prior_stage_eval_episodes=1, best_min_prior_success=threshold
+    )
+    writer = InMemoryWriter()
+    logger = RunLogger("ppo", "prior", 0, {}, root=tmp_path, writer=writer)
+    trainer = PpoTrainer(
+        config, short_env, logger, 0, prior_eval_env_fns={1: short_env, 2: short_env}
+    )
+    try:
+        result = trainer.run_evaluation()
+        assert writer.values(Tags.eval_prior_success_rate(1))
+        assert writer.values(Tags.eval_prior_success_rate(2))
+        assert result.qualified is qualified
+        assert trainer.best is result
+        meta = load_checkpoint_meta(trainer.checkpoint_dir / BEST_CHECKPOINT)
+        assert meta["best"]["qualified"] is qualified
+    finally:
+        trainer.close()
+
+
+def test_trainer_without_prior_stages_keeps_old_behaviour(tmp_path):
+    writer = InMemoryWriter()
+    trainer = make_trainer(tmp_path, "noprior", writer=writer)
+    try:
+        result = trainer.run_evaluation()
+        assert result.qualified
+        assert math.isnan(result.prior_min_success)
+        assert not writer.values(Tags.eval_prior_success_rate(1))
+    finally:
+        trainer.close()
+
+
+def test_train_script_curriculum_evaluates_prior_stages(tmp_path, monkeypatch):
+    """scripts/train_ppo.py를 커리큘럼·랜덤화로 짧게 돌린다.
+
+    1~3단계도 평가해 best에 남기고, best 선택용 4단계 미로는 select_seed_offset부터 고른다.
+    """
+    config = tmp_path / "ppo.yaml"
+    small = dataclasses.replace(SMALL, total_steps=128, prior_stage_eval_episodes=1)
+    config.write_text(yaml.safe_dump(small.to_dict()), encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(
+        "train_ppo", REPO_ROOT / "scripts" / "train_ppo.py"
+    )
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    argv = ["train_ppo.py", "--config", str(config), "--root", str(tmp_path)]
+    argv += ["--exp-id", "t-dr", "--curriculum", "--randomize"]
+    monkeypatch.setattr(sys, "argv", argv)
+    first_mazes = []
+
+    class RecordingTrainer(PpoTrainer):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _, info = self.eval_env.reset(seed=0)
+            first_mazes.append(info[InfoKeys.MAZE])
+
+    monkeypatch.setattr(script, "PpoTrainer", RecordingTrainer)
+    script.main()
+    assert [m.endswith(f"seed{small.select_seed_offset}") for m in first_mazes] == [
+        True
+    ]
+    (best,) = tmp_path.glob("ppo/env-v*/t-dr_s0/checkpoints/best.json")
+    assert not math.isnan(load_checkpoint_meta(best)["best"]["prior_min_success"])
 
 
 def _start_at(env, start_m):
