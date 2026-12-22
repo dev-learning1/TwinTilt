@@ -13,7 +13,7 @@ clip_range: 0.2
 gamma: 0.99
 gae_lambda: 0.95
 ent_coef: 0.005             # 엔트로피 보너스. 0이면 4단계에서 시드에 따라 정체한다 (E-02 9절)
-action_bound_coef: 0.0     # 행동 평균이 ±1을 넘은 만큼의 제곱에 곱하는 감점. 0이면 끔
+action_bound_coef: 0.1     # 행동 평균이 ±1을 넘은 만큼의 제곱에 곱하는 감점. 0이면 끔, 1.0도 가능
 vf_coef: 0.5
 max_grad_norm: 0.5          # actor와 critic을 따로 자른다
 hidden_sizes: [64, 64]      # tanh

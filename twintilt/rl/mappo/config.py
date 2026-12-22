@@ -28,8 +28,9 @@ class MappoConfig:
     gamma: float = 0.99
     gae_lambda: float = 0.95
     ent_coef: float = 0.005
-    # 행동 평균이 [-1, 1]을 벗어난 만큼(제곱)에 곱하는 감점 계수. 0이면 끈다 (E-02 9.2 판 멈춤 실험)
-    action_bound_coef: float = 0.0
+    # 행동 평균이 [-1, 1]을 벗어난 만큼(제곱)에 곱하는 감점 계수. 0이면 끈다 (E-02 9.2 판 멈춤 실험).
+    # 기본 0.1. 0.1과 1.0은 굳은 두 사례를 모두 풀었다 (시뮬레이션, 시드 1개씩)
+    action_bound_coef: float = 0.1
     vf_coef: float = 0.5
     max_grad_norm: float = 0.5
     hidden_sizes: tuple[int, ...] = (64, 64)

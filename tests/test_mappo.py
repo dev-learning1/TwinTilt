@@ -496,8 +496,9 @@ def _mean_excess_after_updates(tmp_path, name, coef):
     return (mean.abs() - 1.0).clamp(min=0.0).mean().item()
 
 
-def test_action_bound_penalty_pulls_means_inside_and_default_is_off(tmp_path):
-    assert MappoConfig().action_bound_coef == 0.0
+def test_action_bound_penalty_pulls_means_inside_and_default_is_point_one(tmp_path):
+    assert MappoConfig().action_bound_coef == 0.1
+    assert dataclasses.replace(MappoConfig(), action_bound_coef=0.0).action_bound_coef == 0.0
     with pytest.raises(ValueError):
         MappoConfig.from_dict({**MappoConfig().to_dict(), "action_bound_coef": -1.0})
     free = _mean_excess_after_updates(tmp_path, "free", 0.0)
