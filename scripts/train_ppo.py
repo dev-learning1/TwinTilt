@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import time
+from functools import partial
 from pathlib import Path
 
 from twintilt.envs import ENV_VERSION
@@ -25,7 +26,9 @@ from twintilt.rl.curriculum import (
     CurriculumEnv,
     CurriculumScheduler,
     load_curriculum_config,
+    selection_config,
 )
+from twintilt.rl.evaluation import stage_config
 from twintilt.rl.logger import RunLogger, Tags, load_logger_config
 from twintilt.rl.ppo.config import load_ppo_config
 from twintilt.rl.ppo.trainer import LAST_CHECKPOINT, PpoTrainer
@@ -83,7 +86,7 @@ def main() -> None:
     randomize = (
         None if args.randomize is None else load_randomize_config(args.randomize)
     )
-    curriculum_config = scheduler = None
+    curriculum_config = scheduler = prior_eval_env_fns = None
     if args.curriculum is None:
         maze = curriculum_maze(args.stage)
         stage = args.stage
@@ -106,13 +109,31 @@ def main() -> None:
                 curriculum_config,
             )
 
+        # best 선택용 평가는 보고용 평가(scripts/evaluate.py)와 다른 미로에서 한다
+        select_config = selection_config(curriculum_config, config.select_seed_offset)
+
         def make_eval_env() -> CurriculumEnv:
             return CurriculumEnv(
                 MazeTiltSingleEnv(None, env_config, reward_config, randomize=randomize),
-                curriculum_config,
+                select_config,
                 last,
                 eval=True,
             )
+
+        def make_prior_eval_env(prior_stage: int) -> CurriculumEnv:
+            return CurriculumEnv(
+                MazeTiltSingleEnv(None, env_config, reward_config, randomize=randomize),
+                stage_config(prior_stage, select_config.random_maze),
+                eval=True,
+            )
+
+        # 앞 단계(목표 단계보다 낮은 단계)도 평가해 앞 단계를 잊은 체크포인트를 거른다
+        prior_eval_env_fns = {
+            prior_stage: partial(make_prior_eval_env, prior_stage)
+            for prior_stage in sorted(
+                {lv.stage for lv in curriculum_config.levels[:-1]} - {stage}
+            )
+        }
 
     run_config = {
         "algo": "ppo",
@@ -149,6 +170,7 @@ def main() -> None:
             eval_env_fn=make_eval_env,
             curriculum=scheduler,
             randomize=randomize_dict,
+            prior_eval_env_fns=prior_eval_env_fns,
         )
         if args.resume:
             trainer.load(trainer.checkpoint_dir / LAST_CHECKPOINT)
