@@ -27,6 +27,18 @@ TEST(TiltAction, FullActionGivesOneDegreePerAxis) {
   EXPECT_NEAR(delta->y(), 1.0 * kDeg, 1e-12);
 }
 
+// run_real --action-scale: 스텝당 최대 기울기를 줄이면 자른 행동에 같은 배수를 곱한 것과 같다
+TEST(TiltAction, SmallerMaxStepScalesClippedAction) {
+  TiltActionConfig scaled;
+  scaled.max_step_tilt_rad *= 0.6;
+  const TiltAction action(3.0, -0.4, -1.0, -2.0);  // 범위를 넘는 값은 먼저 [-1, 1]로 잘린다
+  const auto full = DeltaTiltFromAction(action, TiltActionConfig{});
+  const auto small = DeltaTiltFromAction(action, scaled);
+  ASSERT_TRUE(full && small);
+  EXPECT_NEAR(small->x(), 0.6 * full->x(), 1e-6);
+  EXPECT_NEAR(small->y(), 0.6 * full->y(), 1e-12);
+}
+
 // 부호 (obs_spec 1절): 왼쪽 손잡이가 올라가고 오른쪽이 내려가면 pitch +
 TEST(TiltAction, PitchSignFollowsHandleHeights) {
   const TiltActionConfig config;

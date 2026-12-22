@@ -10,6 +10,10 @@
 // (공이 출발한 명령 각도의 치우침 + 휴대폰 수평계를 180° 돌려 두 번 잼. 공이 멈춘 자리는 근거가 안 된다: 실물 공은 약 2°를 넘어야 출발한다)
 // go는 판을 이 자세로 돌린 뒤 IMU 영점을 다시 잡는다. 그래서 정책이 받는 기울기와 정책의 목표 기울기는 모두 수평 기준이다
 // (명령 = 수평 보정 + 정책 목표). 세션이 끝나면 명령 0°로 되돌린다 (plate_ctl로 내려놓을 수 있게).
+// 행동 크기 (--action-scale, 기본 1.0): 정책이 한 스텝에 낼 수 있는 최대 기울기(1°)에 곱한다. 판이 자주 흔들리면 줄인다 (예: 0.6).
+// --max-tilt-rate-deg와 다르다: 그 값은 누적 목표는 그대로 두고 따라가는 속도만 늦춰 지연이 커진다.
+// PPO와 MAPPO를 비교할 때는 같은 값을 쓴다. 값은 episodes.csv의 action_scale 열에 남는다.
+//
 // 에피소드마다 사람이 공을 출발점에 놓고 Enter를 누른다. 공이 보이고 멈추면 시작한다 (q를 넣으면 끝낸다).
 //
 // 루프 (tilt_speed와 같은 8 ms ServoJ):
@@ -88,6 +92,7 @@ struct Settings {
   int episodes = 1;
   double max_tilt_deg = 10.0;     // 수평 기준 정책 목표의 한계
   Eigen::Vector2d level_rad = Eigen::Vector2d::Zero();  // 수평 보정 (pitch, roll)
+  double action_scale = 1.0;      // 정책 행동에 곱하는 크기 (0, 1]
   double level_rate_deg = 2.0;    // 수평 보정 자세로 가고 올 때 속도 [°/s] (정책 속도와 따로)
   double max_dev_deg = 5.0;      // 명령과 측정 관절의 허용 차이 (tilt_speed와 같음)
   double still_speed_mps = 0.03;  // 시작 전 공이 멈췄다고 보는 속도
@@ -142,6 +147,9 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   if (s.safety.max_tilt_rad > DegToRad(15.0)) throw std::invalid_argument("--max-tilt-deg + 수평 보정이 15°를 넘습니다");
   s.safety.max_tilt_rate_rad_per_sec = DegToRad(GetNumber(args, "max-tilt-rate-deg", "20"));  // 정책 최대 행동과 같음
   s.action.max_tilt_rad = DegToRad(s.max_tilt_deg);
+  s.action_scale = GetNumber(args, "action-scale", "1");
+  if (!(s.action_scale > 0.0 && s.action_scale <= 1.0)) throw std::invalid_argument("--action-scale은 (0, 1]");
+  s.action.max_step_tilt_rad *= s.action_scale;
   control::ValidateTiltActionConfig(s.action);
   // 관측 정규화는 학습과 같아야 한다 (기울기 15°, 20°/s는 ObsConfig 기본값). 판 크기만 미로 파일에서 온다
   s.obs.board_size_m = s.maze.geometry.board_size_m;
@@ -483,15 +491,15 @@ bool WaitForBall(const Settings& s, vision::BoardTiltCamera& camera, int episode
   }
 }
 
-void WriteSummary(const std::string& path, const std::vector<EpisodeResult>& results) {
+void WriteSummary(const std::string& path, const std::vector<EpisodeResult>& results, double action_scale) {
   std::ofstream f(path);
-  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,why\n";
+  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,why\n";
   char buf[256];
   for (size_t i = 0; i < results.size(); ++i) {
     const auto& r = results[i];
     const double lx = r.last_meas_m ? r.last_meas_m->x() * 1000.0 : kNan, ly = r.last_meas_m ? r.last_meas_m->y() * 1000.0 : kNan;
-    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
-                  real::IsSuccess(r.outcome) ? 1 : 0, r.duration_sec, r.steps, r.late, r.limited, r.min_exit_dist_m * 1000.0, lx, ly);
+    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,%.2f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
+                  real::IsSuccess(r.outcome) ? 1 : 0, r.duration_sec, r.steps, r.late, r.limited, r.min_exit_dist_m * 1000.0, lx, ly, action_scale);
     f << buf << '"' << r.why << "\"\n";
   }
 }
@@ -516,7 +524,8 @@ int Run(int argc, char** argv) {
   const control::DualJoints seed = ConnectArms(s.net, arm);
   const control::IkControllerConfig ik_cfg = CalibrateAndReport(seed);
   const bool start_ok = CheckIkRange(s, control::IkController(ik_cfg), seed);
-  std::printf("한계: 기울기 수평 기준 ±%.1f° 속도 %.1f°/s, 전송 %s\n", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec), s.comm ? "UDP" : "XML-RPC");
+  std::printf("한계: 기울기 수평 기준 ±%.1f° 속도 %.1f°/s, 행동 크기 %.2f (스텝당 최대 %.2f°), 전송 %s\n", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec), s.action_scale,
+              RadToDeg(s.action.max_step_tilt_rad), s.comm ? "UDP" : "XML-RPC");
 
   if (!s.go) {
     bool lifted = true;
@@ -594,7 +603,7 @@ int Run(int argc, char** argv) {
     }
     if (cycles.Rows() > 0) cycles.Write(s.out_dir + name + "cycles.csv");
     if (steps.Rows() > 0) steps.Write(s.out_dir + name + "steps.csv");
-    WriteSummary(s.out_dir + "/episodes.csv", results);
+    WriteSummary(s.out_dir + "/episodes.csv", results, s.action_scale);
 
     const char* outcome = r.interrupted ? "interrupted" : real::OutcomeName(r.outcome);
     std::printf("에피소드 %d: %s (%.1f초, 정책 %d스텝, 늦음 %d, 제한 %d)", ep, outcome, r.duration_sec, r.steps, r.late, r.limited);
