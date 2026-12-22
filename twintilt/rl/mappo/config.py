@@ -28,6 +28,8 @@ class MappoConfig:
     gamma: float = 0.99
     gae_lambda: float = 0.95
     ent_coef: float = 0.005
+    # 행동 평균이 [-1, 1]을 벗어난 만큼(제곱)에 곱하는 감점 계수. 0이면 끈다 (E-02 9.2 판 멈춤 실험)
+    action_bound_coef: float = 0.0
     vf_coef: float = 0.5
     max_grad_norm: float = 0.5
     hidden_sizes: tuple[int, ...] = (64, 64)
@@ -76,6 +78,10 @@ class MappoConfig:
         ):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ValueError(f"{name}은 [0, 1]이어야 합니다: {getattr(self, name)}")
+        if self.action_bound_coef < 0:
+            raise ValueError(
+                f"action_bound_coef는 0 이상이어야 합니다: {self.action_bound_coef}"
+            )
         if self.num_minibatches > self.n_envs * self.n_steps:
             raise ValueError("num_minibatches가 한 번에 모으는 표본 수보다 큽니다")
         if not self.hidden_sizes or min(self.hidden_sizes) <= 0:
