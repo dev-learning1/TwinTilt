@@ -19,7 +19,8 @@ BOARD_XML = REPO_ROOT / "assets" / "mjcf" / "maze_board.xml"
 
 BOARD_BODY = "board"
 BALL_BODY = "ball"
-WALL_CLASS = "maze_wall"
+WALL_CLASS = "maze_wall"  # 내부 벽
+OUTER_WALL_CLASS = "maze_outer_wall"  # 외벽 (반발만 내부 벽과 다르다)
 
 
 @dataclass(frozen=True)
@@ -94,11 +95,12 @@ def build_spec(maze: Maze, xml_path: str | Path = BOARD_XML) -> mujoco.MjSpec:
     spec = mujoco.MjSpec.from_file(str(xml_path))
     board = spec.body(BOARD_BODY)
     wall_default = spec.find_default(WALL_CLASS)
+    outer_wall_default = spec.find_default(OUTER_WALL_CLASS)
 
     for i, seg in enumerate(maze.outer_walls_m()):
         _add_wall(
             board,
-            wall_default,
+            outer_wall_default,
             f"outer_{i}",
             seg,
             maze.wall_thickness_m,
