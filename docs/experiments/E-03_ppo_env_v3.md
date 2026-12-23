@@ -1,6 +1,6 @@
 # E-03: ENV v3와 PPO 재학습, 실물 시험 (12.22)
 
-> 팀원 A, 2026.12.23 정리. 실험은 모두 2026.12.22에 했다. 절은 그날 작업한 순서다.
+> 팀원 A, 2026.12.23 정리. 실험은 2026.12.22에 했다(비교에 쓴 v2 실물 기록만 12.21). 절은 그날 작업한 순서다.
 > 실물 결과와 시뮬레이션 결과가 섞여 있어 절마다 어느 쪽인지 적는다.
 
 | 순서 | 시각 | 한 일 | 코드 |
@@ -10,8 +10,9 @@
 | 3 | 16:52 | PPO 학습 조건과 best 선택 규칙을 MAPPO와 같게 맞춤 (2절) | PR #72 |
 | 4 | 17:06~18:20 | v3 PPO 학습, 시드 0~5 (2절) | 학습 커밋 82c0853 (A의 PC) |
 | 5 | 18:22~18:37 | v3 정책 평가, v2와 비교 (3절) | 평가 커밋 82c0853 |
-| 6 | 저녁 | v3 정책 실물 시험 10회와 흔들림 분석 (4절) | 별도로 빌드한 v3 `run_real` |
-| 7 | 20:33 | `run_real`에 행동 크기 옵션 추가, 0.6과 0.45 실물 시험 (5절) | PR #74 |
+| 6 | 19:40~19:49 | v3 정책 실물 시험 10회와 흔들림 분석 (4절) | 별도로 빌드한 v3 `run_real` |
+| 7 | 20:04~20:16 | `run_real`에 행동 크기 옵션 추가, 0.6과 0.45 실물 시험 (5절) | PR #74 |
+| 8 | 20:22 | 실물 세 조건 비교 그림 (6절) | `scripts/plot_e03_real.py` |
 
 ## 1. 실물 벽 반발 측정과 v3 값
 
@@ -133,3 +134,29 @@ python scripts/train_ppo.py --curriculum --randomize --seed 0 --exp-id ppo-curri
 - 12.23에 B와 관문 3 실물 조건을 두 방식 모두 0.45로 합의했다 ([`gate2.md`](../tests/gate2.md) 6절). 실물 전에 시뮬레이션에서 0.45로 100회 평가하는 일이 남아 있다
 
 기록: `data/E-03_real/`의 `v3_s5_a060_try1`, `v3_s5_a045_try1`, `v3_s5_a045`
+
+## 6. 실물 세 조건 비교
+
+![실물 결과 요약](../../analysis/figures/E-03_real_summary.png)
+
+![판의 roll 기울기](../../analysis/figures/E-03_real_roll.png)
+
+![공 경로](../../analysis/figures/E-03_real_paths.png)
+
+## 7. 남은 일
+
+- PPO에 행동 평균 감점 0.1을 넣고 v3에서 시드 0~5를 다시 학습한다. MAPPO와의 비교에는 그 결과를 쓴다
+- 행동 크기 0.45를 시뮬레이션에서 100회 확인한다
+- 실물 성공률은 관문 3의 100회 시험에서 판단한다
+
+## 8. 다시 만들기
+
+```bash
+python scripts/update_run_history.py                                                     # 학습 기록 엑셀
+python scripts/evaluate.py --exp ppo-curriculum-dr --out docs/experiments/data/E-03_ppo_v3_best_dr.json
+python scripts/evaluate.py --exp ppo-curriculum-dr --no-randomize --out docs/experiments/data/E-03_ppo_v3_best_nodr.json
+python scripts/plot_e03_sim.py    # v2, v3 실행이 있는 runs/ 필요 (다른 폴더면 --runs)
+python scripts/plot_e03_real.py
+```
+
+새 무작위 미로 평가(3절)는 따로 만든 일회용 코드로 했고, 결과만 남겼다.
