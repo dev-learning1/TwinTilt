@@ -30,6 +30,7 @@
 //
 // 기록: --out-dir(기본 captures/run_real/<시각>)에 에피소드마다 8 ms 주기 기록(epNNN_cycles.csv),
 // 정책 스텝 기록(epNNN_steps.csv)과 전체 요약(episodes.csv)을 남긴다.
+// 8 ms 기록에는 두 팔의 관절 토크도 들어 있다 (한계를 정하기 위한 기록. 아직 이 값으로 멈추지 않는다).
 // --video를 주면 에피소드마다 카메라 영상(epNNN.avi, MJPG 30 fps, 공 검출 원 표시)과 프레임 목록(epNNN.avi.frames.csv)도 남긴다.
 // 이상(로봇 오류, 파지 풀림, 센서 끊김, SafetyFilter 정지)이 보이면 StopMotion을 보내고 끝낸다.
 // 비상정지는 사람이 잡는다. Ctrl+C를 누르면 판을 수평으로 되돌린 뒤 끝낸다.
@@ -270,6 +271,7 @@ void LogCycle(io::CsvLog& log, double t, int phase, const Eigen::Vector2d& targe
     for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
   for (int a = 0; a < 2; ++a)
     for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
+  LogLoad(log, arm);
   log.EndRow();
 }
 
@@ -579,7 +581,7 @@ int Run(int argc, char** argv) {
     // 판이 수평(보정 자세)에 있는지 SafetyFilter가 측정 관절로 확인한다
     StartSafety(arm, safety, s.level_rad);
     io::CsvLog cycles, steps;
-    cycles.Reserve(static_cast<size_t>((s.judge.max_episode_sec + 5.0) / kPeriodSec), 64);
+    cycles.Reserve(static_cast<size_t>((s.judge.max_episode_sec + 5.0) / kPeriodSec), 64 + kLoadColumns);
     steps.Reserve(static_cast<size_t>((s.judge.max_episode_sec + 5.0) / s.obs.control_period_sec), 32);
     char name[64];
     std::snprintf(name, sizeof(name), "/ep%03d_", ep);
