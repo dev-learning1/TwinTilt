@@ -1,0 +1,19 @@
+# 판에 붙인 ArUco 마커 위치 (계획서 기능 13, core/include/twintilt/vision/board_pose.hpp).
+# 좌표는 판 좌표계(docs/obs_spec.md 1절) [m]. z = 0은 판 안쪽 바닥이다.
+#
+# [실측 필요] 아래 위치는 임시값이다. 바깥 모서리에 덧판을 대고 외벽 윗면 높이(50 mm)에 붙인다고
+# 가정했다. 12.18에 마커를 붙인 뒤 실측값으로 바꾼다.
+
+dictionary: DICT_4X4_50
+marker_size_m: 0.030        # 검은 테두리를 포함한 마커 한 변
+
+# id: 마커 번호, center_m: 마커 중심 [x, y, z], yaw_deg: 위에서 봐서 반시계 방향으로 돌려 붙인 각도
+markers:
+  - {id: 0, center_m: [-0.170,  0.1665, 0.050], yaw_deg: 0}   # 왼쪽 위
+  - {id: 1, center_m: [ 0.170,  0.1665, 0.050], yaw_deg: 0}   # 오른쪽 위
+  - {id: 2, center_m: [ 0.170, -0.1665, 0.050], yaw_deg: 0}   # 오른쪽 아래
+  - {id: 3, center_m: [-0.170, -0.1665, 0.050], yaw_deg: 0}   # 왼쪽 아래
+
+min_markers: 2              # 이보다 적게 보이면 자세를 새로 구하지 않는다
+max_reproj_rmse_px: 2.0     # 재투영 오차가 이보다 크면 그 프레임을 버린다
+pose_hold_sec: 0.1          # 못 구한 프레임에서 마지막 자세를 유지하는 시간

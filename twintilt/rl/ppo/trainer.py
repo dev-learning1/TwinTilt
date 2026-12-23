@@ -1,7 +1,8 @@
 """단일 정책 PPO 학습 (Stable-Baselines3). MAPPO의 `MappoTrainer`와 같은 순서로 기록·평가·저장한다.
 
 - 기록: B의 `RunLoggerCallback`(에피소드 태그) + 업데이트마다 손실 태그 (twintilt.rl.logger.Tags)
-- 평가: `eval_every_steps`마다, 그리고 마지막에 결정적 평가. 가장 좋으면 best.zip
+- 평가: `eval_every_steps`마다, 그리고 마지막에 결정적 평가. 가장 좋으면 best.zip.
+  커리큘럼에서는 앞 단계도 평가해, 앞 단계를 잊은 체크포인트를 best에서 뒤로 미룬다
 - 커리큘럼(선택): 끝난 에피소드를 `CurriculumScheduler`에 넘기고, 레벨이 오르면
   모든 학습 환경(`CurriculumEnv`)의 레벨을 바꾼다. 평가 환경은 마지막 레벨에 고정한다
 - 저장: 업데이트마다 last.zip, `checkpoint_every_steps`마다 step_<N>.zip.
@@ -10,9 +11,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,9 @@ RESUMABLE_KEYS = {
     "subproc_env",
     "eval_every_steps",
     "eval_episodes",
+    "prior_stage_eval_episodes",
+    "best_min_prior_success",
+    "select_seed_offset",
     "checkpoint_every_steps",
     "torch_threads",
 }
@@ -66,14 +71,22 @@ class PpoTrainer:
         device: str = "cpu",
         eval_env_fn: Callable[[], MazeTiltSingleEnv] | None = None,
         curriculum: CurriculumScheduler | None = None,
+        randomize: dict[str, Any] | None = None,
+        prior_eval_env_fns: Mapping[int, Callable[[], MazeTiltSingleEnv]] | None = None,
     ) -> None:
         """
         Args:
             env_fn: 학습 환경을 만드는 함수. 커리큘럼을 쓰면 CurriculumEnv를 돌려준다.
             eval_env_fn: 평가 환경. None이면 env_fn.
             curriculum: 커리큘럼 스케줄러. None이면 env_fn의 미로 하나로 학습한다.
+            randomize: 학습 환경의 도메인 랜덤화 설정(`RandomizationConfig.to_dict()`). 끄면 None.
+                체크포인트에 기록하고, 이어 학습할 때 다르면 거절한다. 환경은 env_fn이 만든다.
+            prior_eval_env_fns: 앞 단계 번호 → 그 단계 평가 환경을 만드는 함수. 주면 평가마다 앞 단계도
+                평가해, 성공률이 `best_min_prior_success` 아래인 체크포인트는 best로 고르지 않는다
+                (모두 아래이면 기존 기준). None이면 앞 단계를 평가하지 않는다.
         """
         self.config = config
+        self.randomize = randomize
         self.curriculum = curriculum
         self.logger = logger
         self.seed = seed
@@ -82,6 +95,9 @@ class PpoTrainer:
         vec_cls = SubprocVecEnv if config.subproc_env else DummyVecEnv
         self.vec_env = vec_cls([env_fn] * config.n_envs)
         self.eval_env = (eval_env_fn or env_fn)()
+        self.prior_eval_envs = {
+            stage: make() for stage, make in (prior_eval_env_fns or {}).items()
+        }
         self.model = PPO(
             "MlpPolicy",
             self.vec_env,
@@ -204,7 +220,11 @@ class PpoTrainer:
         return self.global_step // every > previous // every
 
     def run_evaluation(self) -> EvalResult:
-        """결정적 평가를 기록하고, 가장 좋으면 best.zip을 저장한다."""
+        """결정적 평가를 기록하고, 가장 좋으면 best.zip을 저장한다.
+
+        앞 단계 평가가 있으면 그 성공률 중 가장 낮은 값이 `best_min_prior_success` 이상일 때만
+        조건을 채운 것으로 본다. 채운 체크포인트가 하나라도 있으면 그중에서 best를 고른다.
+        """
         result = evaluate(
             self.model,
             self.eval_env,
@@ -215,6 +235,24 @@ class PpoTrainer:
         self.logger.log_scalar(Tags.EVAL_SUCCESS_RATE, result.success_rate, step)
         if not math.isnan(result.mean_time_sec):
             self.logger.log_scalar(Tags.EVAL_MEAN_TIME_SEC, result.mean_time_sec, step)
+        if self.prior_eval_envs:
+            prior = {}
+            for stage, env in self.prior_eval_envs.items():
+                prior[stage] = evaluate(
+                    self.model,
+                    env,
+                    self.config.prior_stage_eval_episodes,
+                    self.config.eval_seed,
+                ).success_rate
+                self.logger.log_scalar(
+                    Tags.eval_prior_success_rate(stage), prior[stage], step
+                )
+            lowest = min(prior.values())
+            result = dataclasses.replace(
+                result,
+                prior_min_success=lowest,
+                qualified=lowest >= self.config.best_min_prior_success,
+            )
         if result.is_better_than(self.best):
             self.best = result
             self.save(self.checkpoint_dir / BEST_CHECKPOINT)
@@ -229,6 +267,7 @@ class PpoTrainer:
         meta = {
             "config": self.config.to_dict(),
             "env_version": ENV_VERSION,
+            "randomize": self.randomize,
             "global_step": self.global_step,
             "seed": self.seed,
             "best": None if self.best is None else vars(self.best),
@@ -258,6 +297,11 @@ class PpoTrainer:
             raise ValueError(
                 f"ENV_VERSION이 다릅니다: 체크포인트 {meta['env_version']}, 지금 {ENV_VERSION}"
             )
+        if meta.get("randomize") != self.randomize:
+            raise ValueError(
+                "도메인 랜덤화 조건이 다릅니다: "
+                f"체크포인트 {meta.get('randomize')}, 지금 {self.randomize}"
+            )
         saved, current = meta["config"], self.config.to_dict()
         different = sorted(
             k for k in current if k not in RESUMABLE_KEYS and saved.get(k) != current[k]
@@ -276,6 +320,8 @@ class PpoTrainer:
     def close(self) -> None:
         self.vec_env.close()
         self.eval_env.close()
+        for env in self.prior_eval_envs.values():
+            env.close()
 
 
 def load_checkpoint_meta(path: str | Path) -> dict[str, Any]:

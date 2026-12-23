@@ -277,6 +277,40 @@ class MazeSampler:
         return maze
 
 
+# 보고용 평가(scripts/evaluate.py)가 쓰는 평가 미로 번호 범위의 최대 크기. 선택용은 이 간격 밖에서 고른다
+REPORT_EVAL_MAZES_MAX = 1_000
+
+
+def selection_config(
+    config: CurriculumConfig, select_seed_offset: int
+) -> CurriculumConfig:
+    """best 선택용 평가 설정. 4단계 무작위 미로를 보고용 평가(`eval_seed_offset`부터)와 다른 번호에서 고른다.
+
+    선택에 쓴 미로로 최종 성공률을 재면 가장 좋은 값을 고른 편향이 보고 수치에 섞인다.
+    그래서 선택용 평가 미로는 학습 미로와도, 보고용 평가 미로와도 겹치지 않아야 한다.
+
+    Raises:
+        ValueError: 선택용 번호가 학습 미로 번호 범위나 보고용 평가 미로 번호 범위와 겹칠 수 있을 때.
+    """
+    random_maze = config.random_maze
+    if select_seed_offset < random_maze.train_seeds:
+        raise ValueError(
+            f"선택용 미로 번호({select_seed_offset})가 학습 미로 번호 범위"
+            f"(0~{random_maze.train_seeds - 1})와 겹친다"
+        )
+    if abs(select_seed_offset - random_maze.eval_seed_offset) < REPORT_EVAL_MAZES_MAX:
+        raise ValueError(
+            f"선택용 미로 번호({select_seed_offset})가 보고용 평가 미로 번호"
+            f"({random_maze.eval_seed_offset}부터 최대 {REPORT_EVAL_MAZES_MAX}개)와 겹칠 수 있다"
+        )
+    return dataclasses.replace(
+        config,
+        random_maze=dataclasses.replace(
+            random_maze, eval_seed_offset=select_seed_offset
+        ),
+    )
+
+
 class LevelPicker:
     """환경 하나의 reset마다 레벨과 미로를 고른다. PPO·MAPPO 환경 래퍼가 함께 쓴다.
 

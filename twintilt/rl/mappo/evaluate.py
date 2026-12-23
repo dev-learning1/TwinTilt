@@ -23,17 +23,22 @@ class EvalResult:
     mean_time_sec: float
     mean_reward: float
     tilt_change_mean_deg: float
+    # 앞 단계들의 성공률 중 가장 낮은 값 (앞 단계를 평가하지 않았으면 nan)
+    prior_min_success: float = math.nan
+    # 앞 단계 조건을 채웠는지. 이전 체크포인트에는 이 값이 없어 True로 읽는다
+    qualified: bool = True
 
     def is_better_than(self, other: EvalResult | None) -> bool:
-        """성공률이 높거나, 같으면 평균 도달 시간이 짧거나, 성공이 없으면 총보상이 크면 True."""
+        """앞 단계 조건을 채운 쪽이 먼저, 같으면 성공률이 높거나,
+        같으면 평균 도달 시간이 짧거나, 성공이 없으면 총보상이 크면 True."""
         if other is None:
             return True
         return self._key() > other._key()
 
-    def _key(self) -> tuple[float, float]:
+    def _key(self) -> tuple[bool, float, float]:
         if math.isnan(self.mean_time_sec):
-            return (self.success_rate, self.mean_reward)
-        return (self.success_rate, -self.mean_time_sec)
+            return (self.qualified, self.success_rate, self.mean_reward)
+        return (self.qualified, self.success_rate, -self.mean_time_sec)
 
 
 def evaluate(

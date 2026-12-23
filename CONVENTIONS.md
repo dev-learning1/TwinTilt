@@ -4,7 +4,7 @@
 > 커밋 메시지·Git 규칙은 [`COMMIT_RULES.md`](./COMMIT_RULES.md)를 본다. 규칙을 바꾸려면 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 6절 절차를 따른다.
 > 리포: [`DTRos2/TwinTilt`](https://github.com/DTRos2/TwinTilt)
 > 기간: **2026.12.9 ~ 2026.12.31** (관문 일정은 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 4절)
-> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 드라이버) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
+> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 상태 확인·표시용) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
 
 ---
 
@@ -58,13 +58,13 @@
 | 10 | 커리큘럼 스케줄러 | Python | `twintilt/rl/curriculum.py` | 학습 루프 안에서 동작 |
 | 11 | 도메인 랜덤화 | Python | `twintilt/envs/randomize.py` | 학습 전용, 환경의 `MjModel` 값을 직접 바꾼다 |
 | 12 | 학습 기록 | Python | `twintilt/rl/logger.py` | 라이브러리: TensorBoard |
-| 13 | 카메라 보정 | **C++** | `core/src/vision/calib.cpp` | - |
+| 13 | 카메라 보정 | **C++** | `core/src/vision/board_pose.cpp` (ArUco → 판 자세, B). 판 자세 → 투영은 `pinhole_board_projection.cpp` (A) | - |
 | 14 | 공 추적 | **C++** | `core/src/vision/ball_tracker.cpp` | - (실시간 루프) |
 | 15 | IK 제어기 | **C++** | `core/src/control/ik_controller.cpp` | - (실시간 루프) |
-| 16 | FR5 통신 | **C++** (Fairino 공식 ROS 2 드라이버) | `ros/` (`fr5_driver.repos`, `setup_fr5_driver.sh`, `patches/`, `twintilt_bringup/`) | - (공식 드라이버 `frcobot_ros2`를 고정 커밋으로 받아 patch해 쓴다. 리포에는 patch와 launch만 둔다. 12.11 변경) |
+| 16 | FR5 통신 | **C++** (Fairino C++ SDK) | `core/apps/` (`run_real`, `tilt_speed`, `plate_ctl`) | - (SDK로 두 팔을 직접 제어한다: ServoJ 8 ms, 전송은 기본값 XML-RPC. 12.21 변경: 8 ms 주기를 놓친 비율이 SDK 0.04%, ROS 2 서비스 0.82%. 공식 ROS 2 드라이버(`ros/`)는 제어에 쓰지 않고 디지털 트윈 표시용으로만 검토한다) |
 | 17 | 안전 기능 | **C++** | `core/src/control/safety.cpp` | - (실제 로봇 명령 경로) |
-| 18 | 정책 실행 노드 | **C++** | `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론) |
-| - | 정책 내보내기 | Python | `scripts/export_onnx.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환 |
+| 18 | 정책 실행 노드 | **C++** | `core/src/policy/onnx_policy.cpp` (`OnnxPolicy`, 라이브러리 `twintilt_policy`), `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론. ENV_VERSION이 다르면 거부) |
+| - | 정책 내보내기 | Python | `scripts/export_onnx.py`, `twintilt/rl/export.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환. 입력 obs (B, 11), 출력 action (B, 4) |
 | 19 | 자동 평가 | Python | `scripts/evaluate.py` | 시뮬레이션 평가는 학습 환경(Python)을 그대로 쓴다 |
 | 20 | 비교 분석 | Python (노트북) | `analysis/analysis.ipynb` | 개발 효율: pandas·matplotlib |
 
@@ -89,10 +89,10 @@ git checkout dev
 ```
 
 - **Python은 3.10**으로 한다. Ubuntu 22.04의 시스템 Python이고, ROS 2 Humble(`rclpy`)이 이 버전으로만 동작한다. `pyproject.toml`의 `requires-python = "==3.10.*"`로 다른 버전 설치를 막는다. 3.10은 2026.10에 공식 지원이 끝나 라이브러리 새 버전이 3.10을 빼는 경우가 있으므로 라이브러리 버전 고정이 중요하다. (12.11 결정)
-- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev`. pybind11은 apt가 아니라 venv에 설치된 것을 쓴다(`.[dev]`, 버전 고정). `[제안]`
+- C++ 빌드 의존성은 apt로 설치한다: `sudo apt install -y cmake g++ libeigen3-dev libgtest-dev libopencv-dev libopencv-contrib-dev libyaml-cpp-dev`. pybind11은 apt가 아니라 venv에 설치된 것을 쓴다(`.[dev]`, 버전 고정). `[제안]`
 - C++ 빌드는 venv를 활성화한 뒤 리포 루트에서 `cmake -S . -B build && cmake --build build && ctest --test-dir build`로 한다. 빌드 폴더(`build/`)는 커밋하지 않는다. `[제안]`
 - Python 가상환경은 각자 리포 루트에 `python3.10 -m venv .venv`로 만들고 `pip install -e ".[dev]"`로 설치한다 (C++ 확장 `twintilt_core`, 개발 도구 pytest·ruff·clang-format 포함). C++ 코드를 고치면 다시 실행해야 확장이 새로 빌드된다. `[제안]`
-- FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. `[제안]`
+- FAIRINO SDK, ONNX Runtime처럼 리포에 넣지 않는 외부 라이브러리는 각자 설치하고, 경로는 CMake 변수(`-DFAIRINO_SDK_DIR=...`, `-DONNXRUNTIME_DIR=...`)로 넘긴다. `CMakeLists.txt`에 절대 경로를 쓰지 않는다. ONNX Runtime은 공식 C++ 배포판(지금 1.23.2, Python `onnxruntime`과 같은 버전)을 리포의 `third_party/`에 풀면 CMake가 자동으로 찾는다(`.gitignore`). `[제안]`
 - 커밋 규칙 자동 검사(`git config core.hooksPath .githooks`)는 `.githooks/`가 리포에 추가되면 켠다. `[제안]`
 - 컴파일러, MuJoCo, Stable-Baselines3, PyTorch 버전은 **두 사람이 동일하게** 맞춘다. 버전이 다르면 같은 시드로도 결과가 달라져 비교 실험이 성립하지 않는다.
 
@@ -220,7 +220,7 @@ git branch -d feature/cce-distance-map
 
 | 항목 | 규칙 |
 |---|---|
-| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). ROS 2 드라이버를 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분해 띄운다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇에는 한 PC의 드라이버만 붙인다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
+| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). 제어는 Fairino C++ SDK로 직접 한다(12.21 변경). ROS 2 드라이버를 띄울 때는 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분한다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇은 한 PC에서만 제어한다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
 | 카메라 장치 | 장치 번호(`/dev/video0`)를 하드코딩하지 않고 설정 파일이나 인자로 받는다 |
 | 경로 | 모델·체크포인트·로그 출력 경로, 외부 SDK 경로는 인자·설정·CMake 변수로 받는다. 계정 경로(`/home/<이름>/...`)를 소스에 쓰지 않는다 |
 | 새 설정 추가 시 | `configs/*.example.yaml`을 함께 갱신하고 README 실행 절차에 반영한다 |
@@ -263,9 +263,10 @@ git branch -d feature/cce-distance-map
 
 - `twintilt/envs/__init__.py`에 정수 `ENV_VERSION`을 둔다.
 - 다음을 바꾸면 `ENV_VERSION`을 1 올린다: MJCF 모델(치수·질량·마찰·관절), 미로 생성기, 거리맵, 관측 계산(C++ `obs_builder` 포함), 행동 범위, 보상 식·계수, 종료 조건.
-- 도메인 랜덤화 **범위**는 설정 파일 값이므로 버전을 올리지 않는다. 단 랜덤화 대상 항목을 추가·삭제하면 올린다.
+- **도메인 랜덤화는 버전을 올리지 않는다.** 랜덤화는 기본이 꺼짐이고, 끈 상태의 관측·보상·종료가 도입 전과 비트 단위로 같다는 시험(`tests/test_randomize.py`의 `test_off_matches_saved_baseline`, 기준은 `tests/data/core_baseline.npz`)이 있으면 범위를 바꾸거나 항목을 추가·삭제해도 올리지 않는다. 그 시험이 깨지면 끈 환경이 바뀐 것이므로 위 규칙대로 올린다. 대신 켠 실행은 랜덤화 설정을 아래처럼 기록하고 켬/끔을 나눠 비교한다.
 - 버전을 올리는 PR은 상대 승인 필수이고, 커밋 본문에 `ENV_VERSION: n → n+1`과 바뀐 내용을 적는다.
-- 학습 실행 폴더, 체크포인트·ONNX 메타데이터에 `ENV_VERSION`을 기록한다. 버전이 다른 결과끼리는 비교 그래프에 함께 넣지 않는다. `run_real`은 ONNX의 `ENV_VERSION`이 현재 코드와 다르면 실행을 거부한다.
+- 학습 실행 폴더, 체크포인트·ONNX 메타데이터에 `ENV_VERSION`을 기록한다. 랜덤화로 학습했으면 켠 설정(범위 포함)을 `config.yaml`의 `randomize`와 체크포인트 메타데이터의 `randomize`에도 기록한다 (끈 실행은 없거나 `null`). ONNX를 내보낼 때는 체크포인트의 값을 그대로 옮긴다. 이어 학습할 때 `randomize`가 다르면 거절한다.
+- 비교는 `(ENV_VERSION, 랜덤화 켬/끔)`이 같은 결과끼리만 한다. 비교 도구(`compare_curriculum.py`)와 실행 히스토리(`update_run_history.py`의 `랜덤화` 열과 요약 표)가 이 둘로 묶는다. 버전이 다른 결과끼리는 비교 그래프에 함께 넣지 않는다. `run_real`은 ONNX의 `ENV_VERSION`이 현재 코드와 다르면 실행을 거부한다.
 
 ### 7.5 학습 실행 이름과 시드
 
@@ -275,6 +276,7 @@ git branch -d feature/cce-distance-map
 | `algo` | `ppo` 또는 `mappo` | |
 | 시드 | 비교 실험은 시드 `0, 1, 2` 세 개 고정 (계획서: 시드 3개) | |
 | 학습 스텝 | 비교 실험은 두 방식 동일 (계획서 예: 500만 스텝) | |
+| 랜덤화를 켠 실행 | 실험 ID 끝에 `-dr`을 붙인다. 폴더는 같은 `env-v<ENV_VERSION>` 아래에 둔다 | `E-06-dr` |
 | 설정 저장 | 실행 폴더에 그 실행에 쓴 설정 yaml 사본과 git 커밋 해시를 남긴다 | `config.yaml`, `git_rev.txt` |
 | TensorBoard 태그 | `<영역>/<지표>` 형식, 두 방식이 같은 태그명을 쓴다 | `eval/success_rate`, `train/episode_reward` |
 
@@ -318,7 +320,11 @@ git branch -d feature/cce-distance-map
 ### 9.1 C++
 
 - 표준은 C++17, 빌드는 CMake로 한다. 컴파일 경고는 `-Wall -Wextra`로 켜고 경고 없이 빌드되게 한다.
-- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
+- 포맷은 루트 `.clang-format`(Google 스타일 기반, 들여쓰기 2칸)으로 `clang-format`을 돌린다. 버전마다 결과가 달라 `pyproject.toml`의 dev 의존성으로 버전을 고정한다(`.venv/bin/clang-format`).
+- 줄 길이 제한은 두지 않는다 (12.20 변경, 이전 100자). clang-format은 줄을 자르거나 합치지 않으므로 줄바꿈은 읽기 좋게 직접 정한다.
+  - 문장 하나, 식 하나는 되도록 한 줄에 쓴다. 너무 길면 기계적으로 자르지 말고 표현을 줄이거나 지역 변수로 나눈다.
+  - 주석은 문장 단위로 줄을 바꾼다. 문장 중간에서 자르지 않는다.
+  - 원소가 많은 중괄호 목록은 한 줄에 하나씩 쓰고 마지막 원소 뒤에 쉼표를 붙인다 (clang-format이 한 줄로 합치지 않는다).
 - 헤더는 `.hpp`, 구현은 `.cpp`. 헤더 가드는 `#pragma once`.
 - 모든 코드는 `twintilt` 네임스페이스 안에 둔다. 헤더에 `using namespace`를 쓰지 않는다.
 - `new`/`delete`를 직접 쓰지 않고 `std::unique_ptr`·`std::shared_ptr`·값 타입을 쓴다.

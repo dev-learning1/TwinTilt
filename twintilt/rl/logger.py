@@ -51,6 +51,7 @@ class Tags:
     - LOSS_ENTROPY: 정책 엔트로피 (SB3의 entropy_loss는 음수 엔트로피이므로 부호를 바꿔 쓴다)
     - EVAL_SUCCESS_RATE: 평가 성공률 [0, 1]
     - EVAL_MEAN_TIME_SEC: 평가에서 성공한 에피소드의 평균 시간 [s]
+    - eval_prior_success_rate(단계): best 선택용으로 앞 단계를 평가한 성공률 [0, 1]
     - CURRICULUM_STAGE: 커리큘럼 단계 (1~4)
     - CURRICULUM_LEVEL: 커리큘럼 레벨 번호 (configs/curriculum.yaml의 levels 순서, 0부터)
     - CURRICULUM_START_FRACTION: 지금 레벨의 출발점 비율 f (1이면 원래 출발점)
@@ -71,6 +72,11 @@ class Tags:
     CURRICULUM_LEVEL = "curriculum/level"
     CURRICULUM_START_FRACTION = "curriculum/start_fraction"
     CURRICULUM_LEVEL_SUCCESS_RATE = "curriculum/level_success_rate"
+
+    @staticmethod
+    def eval_prior_success_rate(stage: int) -> str:
+        """앞 단계 평가 성공률의 태그 (`eval/prior_stage<단계>_success_rate`)."""
+        return f"eval/prior_stage{stage}_success_rate"
 
     @staticmethod
     def reward(term: str) -> str:

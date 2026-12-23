@@ -116,14 +116,18 @@ TwinTilt/
 
 ```bash
 # C++ 빌드 의존성 (pybind11은 apt가 아니라 venv에 설치된다)
-sudo apt install -y cmake g++ libeigen3-dev libgtest-dev
+sudo apt install -y cmake g++ libeigen3-dev libgtest-dev libopencv-dev libopencv-contrib-dev libyaml-cpp-dev
 
 # Python 3.10 venv + 설치 (C++ 확장 twintilt_core, 개발 도구 포함). C++을 고치면 다시 실행
 python3.10 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"            # PPO 학습은 ".[dev,sb3]", ONNX 내보내기는 ".[dev,export]"
 python -m pytest -q tests
 
-# C++ 빌드·시험 (venv 활성화 상태에서. 실제 로봇용 외부 SDK 경로는 나중에 CMake 변수로: -DONNXRUNTIME_DIR=<경로>)
+# ONNX 정책 실행(twintilt_policy)용 ONNX Runtime C++ 배포판. 없으면 이 라이브러리만 빼고 빌드한다
+# (third_party/onnxruntime-*는 자동으로 찾는다. 다른 곳에 두면 cmake에 -DONNXRUNTIME_DIR=<경로>)
+mkdir -p third_party && curl -sSL https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-linux-x64-1.23.2.tgz | tar xz -C third_party
+
+# C++ 빌드·시험 (venv 활성화 상태에서)
 cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build
@@ -136,14 +140,26 @@ tensorboard --logdir runs
 
 # 평가 (100회 자동 측정) · 정책 내보내기
 python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum   # 1~4단계 × 100회, 시드 묶은 표 (--out 결과.json)
-python scripts/export_onnx.py --checkpoint <경로> --out <경로>.onnx
+python scripts/export_onnx.py runs/ppo/env-v2/<실험ID>_s0   # best → checkpoints/best.onnx (--checkpoint last, --out 경로)
+python scripts/evaluate.py --onnx runs/ppo/env-v2/<실험ID>_s0/checkpoints/best.onnx   # 내보낸 파일을 시뮬레이션에서 평가
 
-# FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
+# FR5 2대 ROS 2 드라이버 (선택: 상태 확인용. 실물 제어는 run_real·tilt_speed·plate_ctl이 Fairino C++ SDK로 직접 한다)
+# ROS 2 Humble, 공유기 네트워크 192.168.57.x
 sudo apt install -y ros-humble-hardware-interface
 ros/setup_fr5_driver.sh                          # 처음 한 번: 공식 드라이버 받기 → patch → 빌드 (ros/ws/)
 source ros/ws/install/setup.bash
 ros2 launch twintilt_bringup fr5_dual.launch.py   # /robot1, /robot2 (IP는 configs/real.yaml)
 ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
+
+# 카메라 보정 (D435 컬러 848x480. 장치는 v4l2-ctl --list-devices로 확인, ROS 카메라 노드는 끄고 실행)
+./build/core/apps/calib capture --device /dev/video4 --out recordings/charuco   # ChArUco 6x9, DICT_5X5
+./build/core/apps/calib solve   --images recordings/charuco --out calib_d435.json
+./build/core/apps/calib check   --device /dev/video4 --intrinsics calib_d435.json   # 판 자세·공 좌표 확인
+
+# 실물 공 추적 시험: 판을 쥔 채 기울여 공을 굴리며 공 추적·카메라 기울기·IMU 기울기를 함께 기록 (카메라 설정은 configs/vision.yaml)
+./build/core/apps/tilt_speed plan --profile pitch:3:5 --imu /dev/ttyACM0   # 움직이지 않음: IK·IMU 영점 높이 확인
+./build/core/apps/tilt_speed go --profile pitch:3:5,roll:3:5 --ball --imu /dev/ttyACM0 --device /dev/video4 --out ball_rows.csv
+python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.png
 
 # 실제 로봇 (비상정지 버튼 대기 필수)
 ./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx

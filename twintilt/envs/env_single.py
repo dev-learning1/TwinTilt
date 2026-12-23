@@ -19,6 +19,7 @@ import twintilt_core
 from gymnasium import spaces
 
 from twintilt.envs.core import MazeTiltCore
+from twintilt.envs.randomize import RandomizationConfig
 from twintilt.envs.reward import RewardConfig
 from twintilt.sim.maze_model import Maze
 
@@ -45,10 +46,11 @@ class MazeTiltSingleEnv(gym.Env):
         env_config: dict[str, Any] | str | Path | None = None,
         reward_config: RewardConfig | str | Path | None = None,
         render_mode: str | None = None,
+        randomize: RandomizationConfig | dict[str, Any] | str | Path | None = None,
     ) -> None:
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
             raise ValueError(f"지원하지 않는 render_mode: {render_mode}")
-        self.core = MazeTiltCore(maze, env_config, reward_config)
+        self.core = MazeTiltCore(maze, env_config, reward_config, randomize)
         self.render_mode = render_mode
         self.observation_space = spaces.Box(-1.0, 1.0, (OBS_DIM,), np.float32)
         self.action_space = spaces.Box(-1.0, 1.0, (ACTION_DIM,), np.float32)

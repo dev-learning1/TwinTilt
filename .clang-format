@@ -1,4 +1,9 @@
-# CONVENTIONS.md 9.1절: Google 스타일 기반, 들여쓰기 2칸, 한 줄 100자
+# CONVENTIONS.md 9.1절: Google 스타일 기반, 들여쓰기 2칸.
+# 줄 길이 제한은 두지 않는다 (ColumnLimit 0): clang-format이 줄을 자르거나 합치지 않고, 줄바꿈은 쓴 사람이 정한다
 BasedOnStyle: Google
 IndentWidth: 2
-ColumnLimit: 100
+ColumnLimit: 0
+# 짧은 if·for는 한 줄로 쓸 수 있다 (if (...) why = "...";)
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortEnumsOnASingleLine: false  # ColumnLimit 0에서 한 줄 enum이 이상하게 잘리는 것을 막는다

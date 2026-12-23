@@ -23,15 +23,19 @@ class PpoConfig:
     clip_range: float = 0.2
     gamma: float = 0.99
     gae_lambda: float = 0.95
-    ent_coef: float = 0.0
+    ent_coef: float = 0.005
     vf_coef: float = 0.5
     max_grad_norm: float = 0.5
     hidden_sizes: tuple[int, ...] = (64, 64)
     log_std_init: float = 0.0
     subproc_env: bool = True
     eval_every_steps: int = 100_000
-    eval_episodes: int = 20
+    eval_episodes: int = 50
     eval_seed: int = 10_000
+    # best 선택 (MAPPO와 같은 규칙). 앞 단계를 잊은 체크포인트를 거르고, 선택용 미로를 보고용 평가 미로와 나눈다
+    prior_stage_eval_episodes: int = 30
+    best_min_prior_success: float = 0.9
+    select_seed_offset: int = 2_000_000
     checkpoint_every_steps: int = 500_000
     torch_threads: int = 1
 
@@ -47,13 +51,18 @@ class PpoConfig:
             "max_grad_norm",
             "eval_every_steps",
             "eval_episodes",
+            "prior_stage_eval_episodes",
             "checkpoint_every_steps",
             "torch_threads",
         )
         for name in positive:
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name}은 양수여야 합니다: {getattr(self, name)}")
-        for name in ("gamma", "gae_lambda"):
+        if self.select_seed_offset < 0:
+            raise ValueError(
+                f"select_seed_offset은 0 이상이어야 합니다: {self.select_seed_offset}"
+            )
+        for name in ("gamma", "gae_lambda", "best_min_prior_success"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 raise ValueError(f"{name}은 [0, 1]이어야 합니다: {getattr(self, name)}")
         if (self.n_envs * self.n_steps) % self.num_minibatches:

@@ -15,11 +15,13 @@
 #include "twintilt/sim/path_query.hpp"
 #include "twintilt/testing/empty_board_path_query.hpp"
 #include "twintilt/version.hpp"
+#include "twintilt/vision/pinhole_board_projection.hpp"
 
 namespace py = pybind11;
 namespace obs = twintilt::obs;
 namespace sim = twintilt::sim;
 namespace control = twintilt::control;
+namespace vision = twintilt::vision;
 
 namespace {
 
@@ -194,6 +196,8 @@ void BindIkController(py::module_& m) {
   py::class_<control::IkControllerConfig>(m, "IkControllerConfig",
                                           "IK 설정. 기본값은 assets/mjcf/fr5_dual.xml의 배치")
       .def(py::init(&control::DefaultIkControllerConfig))
+      .def_static("real", &control::RealIkControllerConfig,
+                  "실제 배치 (2026-12-17 실측). arm_l=192.168.57.3, arm_r=192.168.57.2")
       .def_readwrite("board_pivot_m", &control::IkControllerConfig::board_pivot_m)
       .def(
           "set_arm",
@@ -290,15 +294,53 @@ void BindSafety(py::module_& m) {
       .def("emergency_stop", &control::SafetyFilter::EmergencyStop);
 }
 
+void BindBoardProjection(py::module_& m) {
+  py::class_<vision::CameraIntrinsics>(
+      m, "CameraIntrinsics",
+      "카메라 내부 파라미터. 픽셀 원점은 왼쪽 위 픽셀의 중심 (OpenCV와 같음)")
+      .def(py::init<>())
+      .def_readwrite("fx", &vision::CameraIntrinsics::fx, "초점 거리 [px]")
+      .def_readwrite("fy", &vision::CameraIntrinsics::fy)
+      .def_readwrite("cx", &vision::CameraIntrinsics::cx, "주점 [px]")
+      .def_readwrite("cy", &vision::CameraIntrinsics::cy)
+      .def_readwrite("distortion", &vision::CameraIntrinsics::distortion,
+                     "(k1, k2, p1, p2, k3) Brown-Conrady (OpenCV 순서)");
+
+  py::class_<vision::BoardPose>(
+      m, "BoardPose", "판 → 카메라(OpenCV: x 오른쪽, y 아래, z 앞) 변환 p_cam = R p_board + t")
+      .def(py::init<>())
+      .def_readwrite("rotation", &vision::BoardPose::rotation, "(3,3) R")
+      .def_readwrite("translation_m", &vision::BoardPose::translation_m, "(3,) t [m]")
+      .def_static("from_rotation_vector", &vision::BoardPose::FromRotationVector, py::arg("rvec"),
+                  py::arg("tvec_m"), "solvePnP의 (rvec [rad], tvec [m])로 만든다");
+
+  py::class_<vision::PinholeBoardProjection>(
+      m, "PinholeBoardProjection",
+      "판 자세를 아는 핀홀 카메라로 픽셀 ↔ 판 좌표 (공 중심 높이 평면 기준, C++)")
+      .def(py::init<const vision::CameraIntrinsics&, double>(), py::arg("intrinsics"),
+           py::arg("plane_height_m"))
+      .def("set_pose", &vision::PinholeBoardProjection::SetPose, py::arg("pose"),
+           "→ 받아들였는가. 거절하면 자세가 없는 상태가 된다")
+      .def("clear_pose", &vision::PinholeBoardProjection::ClearPose)
+      .def_property_readonly("has_pose", &vision::PinholeBoardProjection::has_pose)
+      .def("pixel_to_board", &vision::PinholeBoardProjection::PixelToBoard, py::arg("pixel"),
+           "(2,) 픽셀 → (2,) 판 좌표 공 중심 [m], 변환할 수 없으면 None")
+      .def("board_to_pixel", &vision::PinholeBoardProjection::BoardToPixel, py::arg("board_m"),
+           "(2,) 판 좌표 공 중심 [m] → (2,) 픽셀, 변환할 수 없으면 None")
+      .def_property_readonly("plane_height_m", &vision::PinholeBoardProjection::plane_height_m);
+}
+
 }  // namespace
 
 PYBIND11_MODULE(twintilt_core, m) {
-  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK, 안전 기능)";
+  m.doc() = "TwinTilt C++ 코어 바인딩 (거리맵, 관측 계산, 행동 변환, IK, 안전 기능, 판 좌표 변환)";
   m.attr("__version__") = twintilt::CoreVersion();
+  m.attr("ENV_VERSION") = twintilt::kEnvVersion;
   BindPathQuery(m);
   BindDistanceMap(m);
   BindObsBuilder(m);
   BindTiltAction(m);
   BindIkController(m);
   BindSafety(m);
+  BindBoardProjection(m);
 }

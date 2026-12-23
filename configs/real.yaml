@@ -11,6 +11,7 @@ fr5:
       ip: 192.168.57.2
     - namespace: robot2
       ip: 192.168.57.3
-  # 어느 로봇이 왼쪽 손잡이(arm_l)·오른쪽 손잡이(arm_r)를 잡는지 [결정 필요]: 실물 배치를 보고 정한다
-  arm_l: null
-  arm_r: null
+  # 왼쪽 손잡이(arm_l)·오른쪽 손잡이(arm_r)를 잡는 로봇의 namespace.
+  # 12.17 실물 확인: 192.168.57.3(robot2)이 판 좌표 -X 쪽, 192.168.57.2(robot1)이 +X 쪽
+  arm_l: robot2
+  arm_r: robot1
