@@ -1,0 +1,115 @@
+{
+ "설명": "12.22 평가. 학습·선택·보고용 평가에 쓰지 않은 4단계 미로(번호 3,000,000부터) 100개, best, 랜덤화 켬",
+ "v2": {
+  "ppo-curriculum-dr_s0": {
+   "episodes": 100,
+   "success_rate": 0.96,
+   "mean_time_sec": 16.555208333333333,
+   "tilt_change_mean_deg": 0.661117856716491,
+   "mean_reward": 98.62993738947712,
+   "timeouts": 4,
+   "off_board": 0,
+   "first_entry_success_rate": 0.96,
+   "first_entry_speed_median_mps": 0.20551694749662006,
+   "success_entry_speed_max_mps": 0.28760756327077025
+  },
+  "ppo-curriculum-dr_s1": {
+   "episodes": 100,
+   "success_rate": 0.98,
+   "mean_time_sec": 13.83061224489796,
+   "tilt_change_mean_deg": 0.731068124690639,
+   "mean_reward": 101.70549288842889,
+   "timeouts": 2,
+   "off_board": 0,
+   "first_entry_success_rate": 0.96,
+   "first_entry_speed_median_mps": 0.14952127750940725,
+   "success_entry_speed_max_mps": 0.2957768517580607
+  },
+  "ppo-curriculum-dr_s2": {
+   "episodes": 100,
+   "success_rate": 0.9,
+   "mean_time_sec": 18.81222222222222,
+   "tilt_change_mean_deg": 0.5266632668175169,
+   "mean_reward": 91.06428906459762,
+   "timeouts": 10,
+   "off_board": 0,
+   "first_entry_success_rate": 0.79,
+   "first_entry_speed_median_mps": 0.20109972240157978,
+   "success_entry_speed_max_mps": 0.296516890196305
+  }
+ },
+ "v3": {
+  "ppo-curriculum-dr_s0": {
+   "episodes": 100,
+   "success_rate": 0.99,
+   "mean_time_sec": 12.81767676767677,
+   "tilt_change_mean_deg": 0.8480463242646812,
+   "mean_reward": 102.99268350417341,
+   "timeouts": 1,
+   "off_board": 0,
+   "first_entry_success_rate": 0.99,
+   "first_entry_speed_median_mps": 0.1495329067790747,
+   "success_entry_speed_max_mps": 0.24950887938362432
+  },
+  "ppo-curriculum-dr_s1": {
+   "episodes": 100,
+   "success_rate": 0.99,
+   "mean_time_sec": 12.393434343434341,
+   "tilt_change_mean_deg": 0.8353355919482316,
+   "mean_reward": 103.17525444735624,
+   "timeouts": 1,
+   "off_board": 0,
+   "first_entry_success_rate": 0.99,
+   "first_entry_speed_median_mps": 0.18120342363753666,
+   "success_entry_speed_max_mps": 0.2843887317612651
+  },
+  "ppo-curriculum-dr_s2": {
+   "episodes": 100,
+   "success_rate": 1.0,
+   "mean_time_sec": 12.514000000000001,
+   "tilt_change_mean_deg": 0.7123148424295109,
+   "mean_reward": 105.02087638472324,
+   "timeouts": 0,
+   "off_board": 0,
+   "first_entry_success_rate": 1.0,
+   "first_entry_speed_median_mps": 0.1547291197498611,
+   "success_entry_speed_max_mps": 0.2973054018613359
+  },
+  "ppo-curriculum-dr_s3": {
+   "episodes": 100,
+   "success_rate": 0.98,
+   "mean_time_sec": 11.919387755102042,
+   "tilt_change_mean_deg": 0.8425505737051057,
+   "mean_reward": 102.01889320240946,
+   "timeouts": 2,
+   "off_board": 0,
+   "first_entry_success_rate": 0.98,
+   "first_entry_speed_median_mps": 0.16537547067403696,
+   "success_entry_speed_max_mps": 0.2716745166819164
+  },
+  "ppo-curriculum-dr_s4": {
+   "episodes": 100,
+   "success_rate": 0.99,
+   "mean_time_sec": 13.287878787878787,
+   "tilt_change_mean_deg": 0.7897899094529754,
+   "mean_reward": 103.06748690292588,
+   "timeouts": 1,
+   "off_board": 0,
+   "first_entry_success_rate": 0.92,
+   "first_entry_speed_median_mps": 0.17387558006020593,
+   "success_entry_speed_max_mps": 0.29692214944256
+  },
+  "ppo-curriculum-dr_s5": {
+   "episodes": 100,
+   "success_rate": 1.0,
+   "mean_time_sec": 12.637999999999998,
+   "tilt_change_mean_deg": 0.8039757435857483,
+   "mean_reward": 104.5100595864037,
+   "timeouts": 0,
+   "off_board": 0,
+   "first_entry_success_rate": 0.98,
+   "first_entry_speed_median_mps": 0.17401164720931603,
+   "success_entry_speed_max_mps": 0.27722169249943485
+  }
+ }
+}
