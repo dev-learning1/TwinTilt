@@ -250,6 +250,7 @@ void LogCycle(io::CsvLog& log, double elapsed, const control::SafetyCommand& cmd
     for (int k = 0; k < 6; ++k) log.Add(cmd_names[a][k], RadToDeg(cmd.joints_rad[a][k]));
   for (int a = 0; a < 2; ++a)
     for (int k = 0; k < 6; ++k) log.Add(meas_names[a][k], arm[a].state.jt_cur_pos[k]);
+  LogLoad(log, arm);
   log.EndRow();
 }
 
@@ -429,7 +430,7 @@ int Run(int argc, char** argv) {
   }
 
   io::CsvLog log;
-  log.Reserve(static_cast<size_t>((player.Duration() + 4.0) / kPeriodSec) + 100, (imu ? 80 : 64) + (s.ball ? 11 : 0));
+  log.Reserve(static_cast<size_t>((player.Duration() + 4.0) / kPeriodSec) + 100, (imu ? 80 : 64) + (s.ball ? 11 : 0) + kLoadColumns);
   std::shared_ptr<vision::FrameRecorder> recorder;
   if (args.count("video")) {
     // 벽 반발처럼 빠른 장면을 보려고 60 fps 프레임을 모두 쓴다

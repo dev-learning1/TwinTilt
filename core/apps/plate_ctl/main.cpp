@@ -1,7 +1,7 @@
 // 판을 쥐고 들고 내려놓는 도구 (두 팔). 실제 로봇 명령이라 C++로 둔다 (CONVENTIONS.md 7절).
 //
 //   plate_ctl status                      # 움직이지 않는다: 두 팔의 높이·그리퍼·오류를 읽는다
-//   plate_ctl grip                        # 그리퍼가 비활성이면 활성화한 뒤 닫고, 쥠이 확인되지 않으면 실패로 끝낸다
+//   plate_ctl grip [--force 20]           # 그리퍼가 비활성이면 활성화한 뒤 닫고, 쥠이 확인되지 않으면 실패로 끝낸다. force는 쥐는 힘 [%] (20~60)
 //   plate_ctl move --dz-mm 30 [--sec 6]   # 판을 쥔 채 두 팔을 동시에 올린다 (음수면 내린다)
 //   plate_ctl release                     # 두 팔이 받침 높이에 있을 때만 그리퍼를 연다
 //   plate_ctl pose                        # 움직이지 않는다: 두 팔의 현재 관절·TCP를 saved_poses.yaml 형식으로 출력한다
@@ -114,7 +114,11 @@ bool WaitFor(Arm& arm, double timeout_sec, const std::function<bool(const Arm&)>
   return false;
 }
 
-int Grip(Arm (&arm)[2]) {
+int Grip(Arm (&arm)[2], const Args& args) {
+  // 판이 그리퍼 안에서 roll로 밀려 (12.21~12.23) 힘을 바꿔 볼 수 있게 했다. 손잡이가 상하지 않는 힘은 재지 않아 60%까지만 받는다
+  const double force = GetNumber(args, "force", "20");
+  if (!(force >= 20.0 && force <= 60.0)) throw std::invalid_argument("--force는 20~60 (%)");
+  std::printf("쥐는 힘 %d%%\n", static_cast<int>(force));
   for (int a = 0; a < 2; ++a) {
     if (arm[a].Bad()) throw std::runtime_error(std::string("로봇 오류: ") + g_ip[a].c_str());
     if (!arm[a].state.gripper_active) {  // 비활성이면 닫기 명령이 먹지 않는다 (12.19, 12.20)
@@ -124,7 +128,7 @@ int Grip(Arm (&arm)[2]) {
     }
   }
   for (int a = 0; a < 2; ++a) {
-    if (arm[a].robot.MoveGripper(1, 0, 30, 20, 10000, 1, 0, 0.0, 0, 0) != 0) throw std::runtime_error("MoveGripper(닫기) 실패");
+    if (arm[a].robot.MoveGripper(1, 0, 30, static_cast<int>(force), 10000, 1, 0, 0.0, 0, 0) != 0) throw std::runtime_error("MoveGripper(닫기) 실패");
     if (!WaitFor(arm[a], 10.0, [](const Arm& r) { return r.HoldingPlate(); })) {
       std::fprintf(stderr, "%s 쥠이 확인되지 않았습니다 (motiondone %d, 위치 %d)\n", kArmNames[a],
                    static_cast<int>(arm[a].state.gripper_motiondone), static_cast<int>(arm[a].state.gripper_position));
@@ -406,7 +410,7 @@ int Run(int argc, char** argv) {
     PrintStatus(arm, has_seat ? &seat : nullptr);
     return 0;
   }
-  if (mode == "grip") return Grip(arm);
+  if (mode == "grip") return Grip(arm, args);
   if (mode == "move") return Move(arm, args);
   if (mode == "knots") return WriteKnots(arm, args);
   if (mode == "start") return GoStart(arm, args);

@@ -163,7 +163,7 @@ python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.pn
 
 # 실제 로봇 (비상정지 버튼 대기 필수)
 ./build/core/apps/run_real plan --policy <경로>.onnx   # 움직이지 않음: 정책·설정·IK 범위 확인
-./build/core/apps/run_real go --policy <경로>.onnx --episodes 10
+./build/core/apps/run_real go --policy <경로>.onnx --episodes 10   # 공이 출발점에서 멀면 다시 놓을지 묻고, 판 roll이 밀리면 경고한다
 
 # Python 시험
 python -m pytest -q tests
