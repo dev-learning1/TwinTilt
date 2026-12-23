@@ -16,7 +16,7 @@ endif()
 # 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp),
 # 기울기 시험 프로필(control/tilt_profile.cpp), CSV 기록기(io/csv_log.cpp),
 # OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp),
-# 실제 로봇 에피소드 판정(real/episode_judge.cpp)
+# 실제 로봇 에피소드 판정(real/episode_judge.cpp)과 관절 토크 한계(real/torque_guard.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -31,6 +31,7 @@ add_library(twintilt_core_cpp STATIC
   src/vision/ball_kalman.cpp
   src/vision/pinhole_board_projection.cpp
   src/real/episode_judge.cpp
+  src/real/torque_guard.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp

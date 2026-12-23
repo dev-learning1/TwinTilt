@@ -12,14 +12,14 @@ export const CONNECTIONS = {
   disconnected: { detail: `${SERVER_URL} 응답 없음` },
 };
 
-export const SOURCES = { mujoco: {}, mock: {} };
+export const SOURCES = { real: {}, sim: {}, mock: {} };
 
 export type ModeKey = keyof typeof MODES;
 export type ConnectionKey = keyof typeof CONNECTIONS;
 
 /** 주소의 query로 화면 상태를 고른다. 모르는 값은 기본값으로 바꾼다. */
 export class LiveOptions {
-  /** mujoco: 시뮬레이션 연동 (기본), mock: 모의 데이터 */
+  /** real: 실물의 지금 상태 (기본), sim: 학습한 정책의 시뮬레이션, mock: 모의 데이터 */
   readonly source: keyof typeof SOURCES;
   readonly mode: ModeKey;
   readonly connectionKey: ConnectionKey;
@@ -33,7 +33,7 @@ export class LiveOptions {
       const value = query.get(name) ?? '';
       return Object.hasOwn(table, value) ? (value as keyof T) : fallback;
     };
-    this.source = pick('source', SOURCES, 'mujoco');
+    this.source = pick('source', SOURCES, 'real');
     this.mode = pick('mode', MODES, 'mirror');
     this.connectionKey = pick('conn', CONNECTIONS, 'connected');
     this.camera = pick('camera', CAMERA_PRESETS, 'oblique');

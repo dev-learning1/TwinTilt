@@ -3,7 +3,7 @@
 //   run_real plan --policy <정책>.onnx        # 로봇을 움직이지 않는다: 정책·미로·설정을 읽고 IK 범위와 판 든 높이를 확인
 //   run_real go --policy <정책>.onnx [--episodes N]
 //
-// 준비: plate_ctl로 판을 잡고(grip) 30 mm 든다(move --dz-mm 30). IMU 영점은 든 상태에서 잡는다.
+// 준비: plate_ctl로 판을 잡고(grip) 50 mm 든다(move --dz-mm 50, 12.23에 A·B가 정한 높이). IMU 영점은 든 상태에서 잡는다.
 //
 // 수평 보정 (--level-pitch-deg, --level-roll-deg): 명령 0°가 중력 기준 수평이 아닐 때 수평이 되는 명령 기울기.
 // 12.21 실측: 명령 0°에서 판의 왼쪽 아래(−x, −y)가 약 1° 낮다 → --level-pitch-deg 1.0 --level-roll-deg 1.3.
@@ -37,9 +37,13 @@
 //
 // 기록: --out-dir(기본 captures/run_real/<시각>)에 에피소드마다 8 ms 주기 기록(epNNN_cycles.csv),
 // 정책 스텝 기록(epNNN_steps.csv)과 전체 요약(episodes.csv)을 남긴다.
-// 8 ms 기록에는 두 팔의 관절 토크도 들어 있다 (한계를 정하기 위한 기록. 아직 이 값으로 멈추지 않는다).
+// 8 ms 기록에는 두 팔의 관절 토크도 들어 있다.
 // --video를 주면 에피소드마다 카메라 영상(epNNN.avi, MJPG 30 fps, 공 검출 원 표시)과 프레임 목록(epNNN.avi.frames.csv)도 남긴다.
-// 이상(로봇 오류, 파지 풀림, 센서 끊김, SafetyFilter 정지)이 보이면 StopMotion을 보내고 끝낸다.
+// 이상(로봇 오류, 파지 풀림, 센서 끊김, SafetyFilter 정지, 토크 한계)이 보이면 StopMotion을 보내고 끝낸다.
+// 토크 한계 (real/torque_guard.hpp): 어느 관절이든 명령 토크와 측정 토크의 차이가 0.04초 동안 계속 한계를 넘으면 멈춘다.
+// 두 팔이 판을 서로 밀거나 판이 걸린 것이므로, 멈춘 뒤에는 원인을 확인하고 다시 시작한다. 수평으로 되돌리지 않는다.
+// --torque-limit-scale(기본 1, (0, 1])은 한계에 곱한다. 정말 멈추는지 확인할 때 줄여서 쓴다 (예: 0.3).
+// 에피소드의 최대 차이(한계 대비 비율)는 episodes.csv의 max_torque_ratio 열에 남는다.
 // 비상정지는 사람이 잡는다. Ctrl+C를 누르면 판을 수평으로 되돌린 뒤 끝낸다.
 #include <algorithm>
 #include <atomic>
@@ -74,6 +78,7 @@
 #include "twintilt/obs/obs_builder.hpp"
 #include "twintilt/policy/onnx_policy.hpp"
 #include "twintilt/real/episode_judge.hpp"
+#include "twintilt/real/torque_guard.hpp"
 #include "twintilt/sensing/imu_serial.hpp"
 #include "twintilt/sim/distance_map.hpp"
 #include "twintilt/units.hpp"
@@ -111,6 +116,7 @@ struct Settings {
   control::TiltActionConfig action;
   obs::ObsConfig obs;
   real::EpisodeJudgeConfig judge;
+  real::TorqueGuardConfig torque;
   double roll_warn_deg = 0.3;  // 시작 전 판 roll이 이 값을 넘게 밀렸으면 경고 [°]
   io::Fr5Network net;
   io::MazeFile maze;
@@ -174,6 +180,11 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   s.roll_warn_deg = GetNumber(args, "roll-warn-deg", "0.3");
   if (!(s.roll_warn_deg > 0.0)) throw std::invalid_argument("--roll-warn-deg는 0보다 커야 합니다");
 
+  // 한계는 줄일 수만 있다
+  const double torque_scale = GetNumber(args, "torque-limit-scale", "1");
+  if (!(torque_scale > 0.0 && torque_scale <= 1.0)) throw std::invalid_argument("--torque-limit-scale은 (0, 1]");
+  for (double& limit : s.torque.limit) limit *= torque_scale;
+
   s.out_dir = Get(args, "out-dir", "captures/run_real/" + NowStamp());
   return s;
 }
@@ -214,6 +225,23 @@ void PrintPolicy(const Settings& s, obs::ObsBuilder& builder, policy::OnnxPolicy
   std::printf("  출발점 행동 (L높이, L손목, R높이, R손목) = (%+.3f, %+.3f, %+.3f, %+.3f)\n", (*a)[0], (*a)[1], (*a)[2], (*a)[3]);
 }
 
+// 토크 차이가 한계를 넘은 상태가 이어지면 정지 이유, 아니면 빈 문자열
+std::string CheckTorque(real::TorqueGuard& guard, const Arm (&arm)[2], const io::Fr5Network& net, double now) {
+  real::TorqueGuard::Torques command, measured;
+  for (int a = 0; a < 2; ++a) {
+    for (int k = 0; k < 6; ++k) {
+      command[a][k] = arm[a].state.jt_tgt_tor[k];
+      measured[a][k] = arm[a].state.jt_cur_tor[k];
+    }
+  }
+  const auto trip = guard.Check(now, command, measured);
+  if (!trip) return "";
+  char buf[160];
+  std::snprintf(buf, sizeof(buf), "토크 한계 초과 %s %s J%d: 명령과 측정의 차이 %.3f (한계 %.3f)", trip->arm == 0 ? "arm_l" : "arm_r", net.ip[trip->arm].c_str(), trip->joint + 1,
+                trip->diff, trip->limit);
+  return buf;
+}
+
 // ---------------------------------------------------------------- 에피소드
 struct EpisodeResult {
   real::EpisodeOutcome outcome = real::EpisodeOutcome::kRunning;
@@ -224,6 +252,7 @@ struct EpisodeResult {
   int late = 0;
   int limited = 0;  // SafetyFilter가 목표를 줄인 주기 수 (속도·기울기 한계)
   double min_exit_dist_m = kNan;
+  double max_torque_ratio = 0.0;  // 명령·측정 토크 차이의 최대 (한계 대비)
   std::optional<Eigen::Vector2d> last_meas_m;
   double start_pitch_deg = kNan, start_roll_deg = kNan;  // 시작 전 수평 자세에서 IMU 영점 대비 기울기
   Eigen::Vector2d start_ball_m{kNan, kNan};              // 시작할 때 공 위치
@@ -238,6 +267,7 @@ struct Loop {
   policy::OnnxPolicy& policy;
   obs::ObsBuilder& builder;
   real::EpisodeJudge& judge;
+  real::TorqueGuard& torque;
 };
 
 void LogStep(io::CsvLog& log, double t, const obs::Observation& o, const control::TiltAction& a, const Eigen::Vector2d& target,
@@ -301,6 +331,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
   const double t0 = MonotonicSec();
   L.judge.Reset(t0);
   L.builder.Reset();
+  L.torque.Reset();
   Eigen::Vector2d target = Eigen::Vector2d::Zero();
   Eigen::Vector2d last_cmd = Eigen::Vector2d::Zero();
   double next_policy = t0;
@@ -374,6 +405,8 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
     }
     if (cmd.limited) ++r.limited;
     last_cmd = cmd.tilt_rad - s.level_rad;
+    // 넘으면 명령을 보내지 않고, 이 주기를 기록한 뒤 멈춘다
+    why = CheckTorque(L.torque, L.arm, s.net, now);
     for (int a = 0; a < 2 && why.empty(); ++a) {
       if (!L.arm[a].ServoJoints(cmd.joints_rad[a], kPeriodSec, s.comm)) why = "ServoJ 오류";
       else if (RadToDeg((L.arm[a].JointsRad() - cmd.joints_rad[a]).cwiseAbs().maxCoeff()) > s.max_dev_deg) {
@@ -381,7 +414,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
       }
     }
     // 카메라 기울기는 카메라를 연 자세(명령 0°) 기준이다
-    if (std::hypot(cam.a_deg, cam.b_deg) > RadToDeg(s.safety.max_tilt_rad) + 3.0) why = "카메라 기울기가 한계를 넘음";
+    if (why.empty() && std::hypot(cam.a_deg, cam.b_deg) > RadToDeg(s.safety.max_tilt_rad) + 3.0) why = "카메라 기울기가 한계를 넘음";
     LogCycle(cycles, now - t0, leveling ? 1 : 0, target, cmd, cam, imu, ball, now, L.arm, cycle_late);
     cycle_late = 0;
 
@@ -405,18 +438,20 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
   if (!why.empty())
     for (int a = 0; a < 2; ++a) L.arm[a].robot.StopMotion();
   r.last_meas_m = L.judge.last_measurement();
+  r.max_torque_ratio = L.torque.peak_ratio();
   return r;
 }
 
 // 판을 명령 기울기 goal(명령 0° 기준)까지 --level-rate-deg 속도로 천천히 돌리고 0.3초 머문다. 이상이 있으면 이유를 돌려준다.
 // 부르기 전에 SafetyFilter가 시작된 상태여야 한다
 // from은 SafetyFilter를 시작한 기울기(지금 명령)다
-std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, const Eigen::Vector2d& from, const Eigen::Vector2d& goal) {
+std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& safety, real::TorqueGuard& torque, const Eigen::Vector2d& from, const Eigen::Vector2d& goal) {
   using Clock = std::chrono::steady_clock;
   std::string why;
   for (int a = 0; a < 2 && why.empty(); ++a) {
     if (arm[a].robot.ServoMoveStart(s.comm) != 0) why = "ServoMoveStart 실패";
   }
+  torque.Reset();
   double reached = -1.0;
   // 목표를 from에서 goal까지 level_rate_deg로 옮긴다 (SafetyFilter 한계 20°/s보다 느리게)
   const double t_start = MonotonicSec();
@@ -435,6 +470,7 @@ std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& sa
       else if (!arm[a].HoldingPlate()) why = "파지 풀림 " + s.net.ip[a];
       else safety.OnFeedback(a, arm[a].JointsRad(), now);
     }
+    if (why.empty()) why = CheckTorque(torque, arm, s.net, now);
     if (!why.empty()) break;
     const Eigen::Vector2d diff = goal - from;
     const double reach = rate * (now - t_start);
@@ -460,6 +496,7 @@ std::string RampTilt(const Settings& s, Arm (&arm)[2], control::SafetyFilter& sa
   for (int a = 0; a < 2; ++a) arm[a].robot.ServoMoveEnd(s.comm);
   if (!why.empty())
     for (int a = 0; a < 2; ++a) arm[a].robot.StopMotion();
+  std::printf("이동 중 최대 토크 차이: 한계의 %.0f%%\n", 100.0 * torque.peak_ratio());
   return why;
 }
 
@@ -534,14 +571,14 @@ std::optional<Eigen::Vector2d> WaitForBall(const Settings& s, vision::BoardTiltC
 
 void WriteSummary(const std::string& path, const std::vector<EpisodeResult>& results, double action_scale) {
   std::ofstream f(path);
-  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,start_imu_pitch_deg,start_imu_roll_deg,start_ball_x_mm,start_ball_y_mm,why\n";
+  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,start_imu_pitch_deg,start_imu_roll_deg,start_ball_x_mm,start_ball_y_mm,max_torque_ratio,why\n";
   char buf[400];
   for (size_t i = 0; i < results.size(); ++i) {
     const auto& r = results[i];
     const double lx = r.last_meas_m ? r.last_meas_m->x() * 1000.0 : kNan, ly = r.last_meas_m ? r.last_meas_m->y() * 1000.0 : kNan;
-    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,%.2f,%.3f,%.3f,%.1f,%.1f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
+    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,%.2f,%.3f,%.3f,%.1f,%.1f,%.3f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
                   real::IsSuccess(r.outcome) ? 1 : 0, r.duration_sec, r.steps, r.late, r.limited, r.min_exit_dist_m * 1000.0, lx, ly, action_scale, r.start_pitch_deg, r.start_roll_deg,
-                  r.start_ball_m.x() * 1000.0, r.start_ball_m.y() * 1000.0);
+                  r.start_ball_m.x() * 1000.0, r.start_ball_m.y() * 1000.0, r.max_torque_ratio);
     f << buf << '"' << r.why << "\"\n";
   }
 }
@@ -568,6 +605,9 @@ int Run(int argc, char** argv) {
   const bool start_ok = CheckIkRange(s, control::IkController(ik_cfg), seed);
   std::printf("한계: 기울기 수평 기준 ±%.1f° 속도 %.1f°/s, 행동 크기 %.2f (스텝당 최대 %.2f°), 전송 %s\n", s.max_tilt_deg, RadToDeg(s.safety.max_tilt_rate_rad_per_sec), s.action_scale,
               RadToDeg(s.action.max_step_tilt_rad), s.comm ? "UDP" : "XML-RPC");
+
+  const auto& tl = s.torque.limit;
+  std::printf("토크 한계 (명령과 측정의 차이) J1~J6 %.3f %.3f %.3f %.3f %.3f %.3f, %.2f초 넘으면 정지\n", tl[0], tl[1], tl[2], tl[3], tl[4], tl[5], s.torque.hold_sec);
 
   if (!s.go) {
     bool lifted = true;
@@ -597,13 +637,14 @@ int Run(int argc, char** argv) {
   const auto imu = OpenImu(args, s.net, arm);
   const auto camera = OpenCamera(args, s.camera, s.ball);
   control::SafetyFilter safety(s.safety, ik_cfg);
+  real::TorqueGuard torque(s.torque);
   const bool has_level = s.level_rad.cwiseAbs().maxCoeff() > 0.0;
   if (has_level) {
     // 수평 보정 자세로 돌리고, 그 자세를 IMU 영점으로 잡는다
     std::printf("수평 보정 자세로 이동: pitch %+.2f° roll %+.2f° (%.1f°/s)\n", RadToDeg(s.level_rad[0]), RadToDeg(s.level_rad[1]), s.level_rate_deg);
     std::fflush(stdout);
     StartSafety(arm, safety, {0.0, 0.0});
-    const std::string why = RampTilt(s, arm, safety, {0.0, 0.0}, s.level_rad);
+    const std::string why = RampTilt(s, arm, safety, torque, {0.0, 0.0}, s.level_rad);
     if (!why.empty()) throw std::runtime_error("수평 보정 이동 실패: " + why);
     std::this_thread::sleep_for(std::chrono::duration<double>(GetNumber(args, "imu-settle-sec", "1")));
     imu->Calibrate(GetNumber(args, "imu-zero-sec", "2"));
@@ -614,7 +655,7 @@ int Run(int argc, char** argv) {
   std::printf("기록 폴더: %s\n", s.out_dir.c_str());
   std::signal(SIGINT, OnSigint);
 
-  Loop loop{s, arm, safety, *camera, *imu, policy, builder, judge};
+  Loop loop{s, arm, safety, *camera, *imu, policy, builder, judge, torque};
   std::vector<EpisodeResult> results;
   bool imu_lost = false;  // 시작 전에 IMU 값이 끊겨 세션을 끝냈다
   for (int ep = 1; ep <= s.episodes && !g_interrupt; ++ep) {
@@ -661,7 +702,7 @@ int Run(int argc, char** argv) {
     WriteSummary(s.out_dir + "/episodes.csv", results, s.action_scale);
 
     const char* outcome = r.interrupted ? "interrupted" : real::OutcomeName(r.outcome);
-    std::printf("에피소드 %d: %s (%.1f초, 정책 %d스텝, 늦음 %d, 제한 %d)", ep, outcome, r.duration_sec, r.steps, r.late, r.limited);
+    std::printf("에피소드 %d: %s (%.1f초, 정책 %d스텝, 늦음 %d, 제한 %d, 최대 토크 차이 한계의 %.0f%%)", ep, outcome, r.duration_sec, r.steps, r.late, r.limited, 100.0 * r.max_torque_ratio);
     if (r.last_meas_m) {
       std::printf(" 마지막 측정 (%.1f, %.1f) mm, 출구까지 %.1f mm", r.last_meas_m->x() * 1000.0, r.last_meas_m->y() * 1000.0,
                   (*r.last_meas_m - s.judge.exit_m).norm() * 1000.0);
@@ -679,7 +720,7 @@ int Run(int argc, char** argv) {
     std::printf("명령 0° 자세로 되돌림\n");
     std::fflush(stdout);
     StartSafety(arm, safety, s.level_rad);
-    const std::string why = RampTilt(s, arm, safety, s.level_rad, {0.0, 0.0});
+    const std::string why = RampTilt(s, arm, safety, torque, s.level_rad, {0.0, 0.0});
     if (!why.empty()) std::printf("되돌리기 실패: %s\n", why.c_str());
   }
 

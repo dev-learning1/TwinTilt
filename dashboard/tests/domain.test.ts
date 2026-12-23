@@ -46,6 +46,7 @@ describe('domain', () => {
   it('query의 모르는 값은 기본값이 된다', () => {
     const options = new LiveOptions('?mode=shadow&conn=disconnected&camera=toString');
     expect([options.mode, options.camera, options.online]).toEqual(['shadow', 'oblique', false]);
+    expect([options.source, new LiveOptions('?source=sim').source]).toEqual(['real', 'sim']);
   });
 
   it('학습 요약은 실행 목록에서 계산하고 최근 실행이 앞이다', () => {

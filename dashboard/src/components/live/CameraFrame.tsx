@@ -7,7 +7,8 @@ interface CameraFrameProps {
   label: string;
   title: string;
   aside: ReactNode;
-  ball: Point;
+  /** 공이 안 보이면 null */
+  ball: Point | null;
   /** 끊겼을 때 덮는 글. 연결 중이면 null */
   offline: string | null;
   /** 그림과 그 위의 표시 */
@@ -20,7 +21,7 @@ export function CameraFrame({ label, title, aside, ball, offline, children }: Ca
     <Panel label={label} title={title} className="camera" aside={aside}>
       <div className="cam-frame">
         {children}
-        <span className="cam-text bottom-left ink">({signed(ball.x)}, {signed(ball.y)}) mm</span>
+        <span className="cam-text bottom-left ink">{ball ? `(${signed(ball.x)}, ${signed(ball.y)}) mm` : '공 안 보임'}</span>
         {offline && (
           <div className="overlay dim">
             <strong className="warn">{offline}</strong>

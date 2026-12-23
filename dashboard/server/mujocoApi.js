@@ -1,5 +1,5 @@
-// 개발·미리보기 서버에 /api/mujoco(정책 시뮬레이션)와 /api/replay(실물 기록)를 붙인다.
-// 처음 요청이 오면 scripts/mujoco_bridge.py를 띄우고 그 응답(영상·상태)을 그대로 넘긴다. 둘은 따로 뜬다.
+// 개발·미리보기 서버에 /api/live(실물의 지금 상태), /api/replay(실물 기록), /api/mujoco(정책 시뮬레이션)를 붙인다.
+// 처음 요청이 오면 scripts/mujoco_bridge.py를 띄우고 그 응답(영상·상태)을 그대로 넘긴다. 셋은 따로 뜬다.
 import { spawn } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import { createInterface } from 'node:readline';
@@ -66,6 +66,7 @@ function createBridge(args) {
 }
 
 const BRIDGES = {
+  '/api/live': createBridge(['--live']),
   '/api/mujoco': createBridge([]),
   '/api/replay': createBridge(['--replay', `${repo}captures/run_real`]),
 };

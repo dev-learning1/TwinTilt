@@ -1,0 +1,63 @@
+import { LiveLayout } from '../components/live/LiveLayout';
+import { MujocoCameraPanel } from '../components/live/MujocoCameraPanel';
+import { MujocoViewport } from '../components/twin/MujocoViewport';
+import type { LiveOptions } from '../domain/LiveOptions';
+import type { LiveState } from '../domain/live';
+import { LIVE_URL } from '../domain/mujoco';
+
+interface RealTwinPageProps {
+  options: LiveOptions;
+  state: LiveState;
+  online: boolean;
+  error: string | null;
+}
+
+/** 실물의 지금 상태를 MuJoCo로 보여 주는 디지털 트윈. 신호가 없으면 시뮬레이션으로 대신하지 않고 알린다. */
+export function RealTwinPage({ options, state, online, error }: RealTwinPageProps) {
+  const { live } = state;
+  const waiting = {
+    title: '실물 로봇의 신호가 없습니다',
+    body: '로봇 상태를 보내는 프로그램을 켜면 바로 보입니다. 지금 그림은 실물의 지금 모습이 아닙니다.',
+    detail: live.error,
+  };
+  return (
+    <LiveLayout
+      ballSeen={live.ballSeen}
+      running={live.running}
+      viewport={
+        <MujocoViewport
+          url={LIVE_URL}
+          state={state}
+          online={online}
+          error={error}
+          notice={live.connected ? null : waiting}
+          initialCamera={options.camera}
+          readouts={
+            live.connected && (
+              <>
+                <span>실물 · {state.run}</span>
+                <span>판 {live.held ? '잡음' : '안 잡음'}</span>
+                <span>공 {live.ballSeen ? '보임' : '안 보임'}</span>
+              </>
+            )
+          }
+          note="실물 로봇의 지금 상태를 그대로 그림 · 물리 계산 없음"
+          armsNote={live.arms || !live.connected ? '팔은 측정한 관절 각도' : '팔 신호 없음 · 마지막 자세'}
+        />
+      }
+      joints={state.joints}
+      jointsNote={live.arms ? '실물 로봇에서 지금 측정한 값' : '신호 없음 · 마지막 값'}
+      tiltNote={live.tiltFrom === 'imu' ? 'IMU로 측정' : '팔 관절각으로 계산'}
+      frame={state}
+      history={state.history}
+    >
+      <MujocoCameraPanel
+        url={LIVE_URL}
+        ball={live.ballSeen ? state.ball : null}
+        online={online}
+        instance={state.instance}
+        aside="MuJoCo 화면"
+      />
+    </LiveLayout>
+  );
+}

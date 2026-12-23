@@ -3,7 +3,7 @@ import type { MujocoState } from '../../domain/mujoco';
 import type { CameraKey } from '../../domain/OrbitCamera';
 import { useOrbitCamera } from '../../hooks/useOrbitCamera';
 import { MujocoStream } from '../live/MujocoStream';
-import { ViewportFrame } from './ViewportFrame';
+import { ViewportFrame, type Notice } from './ViewportFrame';
 
 interface MujocoViewportProps {
   /** 브리지 주소 */
@@ -18,10 +18,12 @@ interface MujocoViewportProps {
   note: string;
   /** 아래 줄 오른쪽: 팔 자세가 어디서 오는지 */
   armsNote: string;
+  /** 브리지에 연결된 뒤에도 화면을 덮을 안내 */
+  notice?: Notice | null;
 }
 
 /** MuJoCo 영상 화면. 시점 버튼·드래그·휠 값을 브리지의 카메라에 보낸다. */
-export function MujocoViewport({ url, state, online, error, initialCamera, readouts, note, armsNote }: MujocoViewportProps) {
+export function MujocoViewport({ url, state, online, error, initialCamera, readouts, note, armsNote, notice = null }: MujocoViewportProps) {
   const orbit = useOrbitCamera(initialCamera);
   const { camera } = orbit;
   const { tilt, spin, zoom } = camera;
@@ -43,7 +45,7 @@ export function MujocoViewport({ url, state, online, error, initialCamera, reado
           <span className="mono">{armsNote}</span>
         </>
       }
-      notice={online ? null : {
+      notice={online ? notice : {
         title: error ? 'MuJoCo에 연결할 수 없습니다' : 'MuJoCo를 시작하는 중',
         body: error ? '3초마다 다시 시도합니다.' : '처음에는 몇 초 걸립니다.',
         detail: error,

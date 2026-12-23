@@ -5,8 +5,10 @@ import { MockTwinSource } from '../src/domain/MockTwinSource';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { LivePage } from '../src/pages/LivePage';
 import { MujocoLivePage } from '../src/pages/MujocoLivePage';
+import { RealTwinPage } from '../src/pages/RealTwinPage';
 import { ReplayPage } from '../src/pages/ReplayPage';
 import { EMPTY_STATE } from '../src/domain/mujoco';
+import { EMPTY_LIVE, type LiveState } from '../src/domain/live';
 import { EMPTY_REPLAY } from '../src/domain/replay';
 import { record } from './fixtures';
 
@@ -47,6 +49,28 @@ describe('pages', () => {
     expect(page(true, null)).toContain('api/mujoco/top.mjpg');
     expect(page(false, '실패')).not.toContain('mjpg');
     expect(page(false, '실패')).toContain('연결할 수 없습니다');
+  });
+
+  it('라이브 트윈은 신호가 없으면 알리고, 공은 보일 때만 위치를 적는다', () => {
+    const page = (live: Partial<LiveState['live']>) =>
+      renderToStaticMarkup(
+        <RealTwinPage
+          options={new LiveOptions()}
+          state={{ ...EMPTY_LIVE, run: 'run_real', ball: { x: 12.3, y: 4 }, live: { ...EMPTY_LIVE.live, ...live } }}
+          online
+          error={null}
+        />,
+      );
+    const waiting = page({});
+    expect(waiting).toContain('실물 로봇의 신호가 없습니다');
+    expect(waiting).toContain('api/live/view.mjpg');
+    const held = page({ connected: true, arms: true, held: true });
+    expect(held).not.toContain('신호가 없습니다');
+    expect(held).toContain('판 잡음');
+    expect(held).toContain('공 안 보임');
+    expect(held).not.toContain('+12.3');
+    expect(held).toContain('정책 실행 중 아님');
+    expect(page({ connected: true, ballSeen: true })).toContain('+12.3');
   });
 
   it('실물 기록은 고른 실행의 판과 실패를 보여 준다', () => {
