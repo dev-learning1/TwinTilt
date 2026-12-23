@@ -4,7 +4,7 @@ import { MujocoStream } from './MujocoStream';
 
 interface MujocoCameraPanelProps {
   url: string;
-  ball: Point;
+  ball: Point | null;
   online: boolean;
   instance: number;
   aside?: string;

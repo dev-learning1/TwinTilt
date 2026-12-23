@@ -1,14 +1,18 @@
-"""MuJoCo 화면과 상태를 HTTP로 보낸다 (대시보드의 라이브 트윈과 실물 기록).
+"""MuJoCo 화면과 상태를 HTTP로 보낸다 (대시보드의 라이브 트윈, 실물 기록, 정책 재생).
 
     python scripts/mujoco_bridge.py                 # 정책 재생, http://127.0.0.1:8765
     python scripts/mujoco_bridge.py --checkpoint runs/ppo/env-v3/<실행>/checkpoints/best.zip
     python scripts/mujoco_bridge.py --replay captures/run_real   # 실물 실행 기록 재생
+    python scripts/mujoco_bridge.py --live          # 실물의 지금 상태 (라이브 트윈)
 
 정책 재생: 학습한 정책이 학습 환경에서 미로를 푼다. PPO(.zip)와 MAPPO(.pt)를 모두 읽는다.
 고르는 순서: --checkpoint, 환경 변수 TWINTILT_POLICY, runs/에서 단계가 가장 높고 가장 최근인 best.
 대시보드가 띄울 때는 환경 변수로 고른다. 물리는 학습 환경(가상 짐벌)이 계산하고, 팔은 IK로 따라간다.
 
 기록 재생: run_real이 남긴 관절각·IMU 기울기·카메라 공 위치를 그대로 그린다. 물리를 계산하지 않는다.
+
+라이브 트윈: 로봇 쪽 프로그램이 보내는 관절각·그리퍼·기울기·공 위치를 그대로 그린다
+(메시지 형식은 twintilt/sim/live_twin.py). 신호가 없으면 마지막 모습에서 멈춘다.
 
 - /view.mjpg  FR5 두 팔과 판 (시점은 /camera?tilt=&spin=&zoom=)
 - /top.mjpg   판을 위에서 본 화면
@@ -42,6 +46,7 @@ from twintilt.envs.env_multi import AGENTS
 from twintilt.rl.playback import PolicyEpisodes, find_checkpoint
 from twintilt.sim.fr5_mirror import DualArmMirror, RealArmMirror
 from twintilt.sim.fr5_render import MirrorRenderer
+from twintilt.sim.live_twin import LIVE_PORT, LiveMirror, LiveReceiver
 from twintilt.sim.maze_gen import REAL_MAZE
 from twintilt.sim.maze_model import REPO_ROOT, ball_pos_board_m, load_maze
 from twintilt.sim.real_replay import ReplayPlayer, find_episodes
@@ -183,6 +188,61 @@ class ReplaySource:
         }
 
 
+class LiveSource:
+    """실물의 지금 상태. state는 MujocoState에 live를 더한 LiveState다."""
+
+    period = 0.05
+
+    def __init__(self, port: int) -> None:
+        """
+        Raises:
+            OSError: 포트를 다른 브리지가 쓰고 있을 때.
+        """
+        self.receiver = LiveReceiver(port)
+        self.name = f"udp:{self.receiver.port}"
+        self.mirror = LiveMirror(load_maze(REAL_MAZE))
+        self.images: dict[str, bytes] = {}
+        self.history: deque[dict[str, float]] = deque(
+            [{"pitch": 0.0, "roll": 0.0}] * 2,
+            maxlen=int(HISTORY_SEC / self.period) + 1,
+        )
+        self.t = 0.0
+
+    def step(self) -> dict:
+        self.t += self.period
+        mirror, sample = self.mirror, self.receiver.latest()
+        if sample:
+            mirror.apply(sample)
+            self.history.append(_tilt(mirror.tilt_rad))
+        seen = sample is not None and sample.ball_mm is not None
+        x, y = map(float, sample.ball_mm) if seen else (0.0, 0.0)
+        vx, vy = map(float, sample.ball_vel_mmps) if seen else (0.0, 0.0)
+        imu = sample is not None and sample.tilt_rad is not None
+        return {
+            "t": self.t,
+            **_tilt(mirror.tilt_rad),
+            "ball": {"x": x, "y": y},
+            "velocity": {"x": vx, "y": vy},
+            "simBall": {"x": x, "y": y},
+            "episodeTime": (sample and sample.episode_sec) or 0.0,
+            "joints": _joints(mirror.joints_rad),
+            "history": list(self.history),
+            "run": sample.source if sample else "",
+            "stage": 3,
+            "episodes": 0,
+            "successes": 0,
+            "live": {
+                "connected": sample is not None,
+                "arms": sample is not None and sample.joints_rad is not None,
+                "held": mirror.held,
+                "ballSeen": seen,
+                "tiltFrom": "imu" if imu else "joints",
+                "running": sample is not None and sample.episode_sec is not None,
+                "error": self.receiver.last_error,
+            },
+        }
+
+
 def _tilt(tilt_rad: np.ndarray) -> dict[str, float]:
     pitch, roll = np.degrees(tilt_rad)
     return {"pitch": float(pitch), "roll": float(roll)}
@@ -218,7 +278,7 @@ class Frames:
             return self.seq
 
 
-def simulate(source: PolicySource | ReplaySource, frames: Frames) -> None:
+def simulate(source: PolicySource | ReplaySource | LiveSource, frames: Frames) -> None:
     """실시간 속도로 진행하며 화면을 만든다. 렌더러를 쓰므로 한 스레드에서만 부른다."""
     renderer = MirrorRenderer(source.mirror)
     # 브리지를 다시 띄우면 바뀐다. 화면은 이 값으로 영상을 다시 연결한다
@@ -240,7 +300,7 @@ def simulate(source: PolicySource | ReplaySource, frames: Frames) -> None:
 
 
 def make_handler(
-    frames: Frames, source: PolicySource | ReplaySource
+    frames: Frames, source: PolicySource | ReplaySource | LiveSource
 ) -> type[BaseHTTPRequestHandler]:
     replay = source if isinstance(source, ReplaySource) else None
 
@@ -328,6 +388,13 @@ def main() -> None:
         help="정책 파일(.zip, .pt). 기본: TWINTILT_POLICY, 없으면 가장 높은 단계의 새 best",
     )
     parser.add_argument(
+        "--live",
+        type=int,
+        nargs="?",
+        const=LIVE_PORT,
+        help=f"정책 대신 실물의 지금 상태를 이 UDP 포트에서 받는다 (기본 {LIVE_PORT})",
+    )
+    parser.add_argument(
         "--replay",
         type=Path,
         help="정책 대신 재생할 실물 기록 폴더 (captures/run_real)",
@@ -338,12 +405,14 @@ def main() -> None:
     )
     args = parser.parse_args()
     try:
-        if args.replay:
+        if args.live is not None:
+            source = LiveSource(args.live)
+        elif args.replay:
             source = ReplaySource(args.replay)
         else:
             checkpoint = args.checkpoint or find_checkpoint(REPO_ROOT / "runs")
             source = PolicySource(PolicyEpisodes(checkpoint))
-    except (FileNotFoundError, ValueError) as error:
+    except (OSError, ValueError) as error:
         raise SystemExit(str(error)) from error
     frames = Frames()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(frames, source))

@@ -1,0 +1,119 @@
+"""라이브 트윈: 메시지 읽기와 실물을 따라가는 모델 (twintilt/sim/live_twin.py)."""
+
+from __future__ import annotations
+
+import json
+import socket
+import sys
+import time
+
+import numpy as np
+import pytest
+
+from twintilt.sim import live_twin
+from twintilt.sim.live_twin import LiveMirror, LiveReceiver, parse_message
+from twintilt.sim.maze_gen import REAL_MAZE
+from twintilt.sim.maze_model import REPO_ROOT, load_maze
+
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from live_twin_demo import LIFT_M, Demo
+
+
+@pytest.fixture(scope="module")
+def maze():
+    return load_maze(REAL_MAZE)
+
+
+def _play(mirror, demo, start, end):
+    for t in np.arange(start, end + 1e-9, 0.1):
+        mirror.apply(parse_message(json.dumps(demo.message(t)).encode()))
+    return mirror.data.body("board").xpos.copy()
+
+
+def _touching(mirror):
+    """두 손끝과 손잡이 사이의 거리 [m]."""
+    data = mirror.data
+    return [
+        np.linalg.norm(data.site(f"arm_{s}_grasp").xpos - data.site(f"grip_{s}").xpos)
+        for s in ("l", "r")
+    ]
+
+
+@pytest.mark.parametrize("imu", [True, False])
+def test_board_follows_the_hands_only_while_held(maze, imu):
+    mirror, demo = LiveMirror(maze), Demo(imu)
+    seat = mirror.pivot
+    assert max(_touching(mirror)) < 0.014  # 신호가 오기 전
+    # 손이 위에 있고 그리퍼가 열려 있다: 판은 받침 위, 공은 안 보인다
+    np.testing.assert_allclose(_play(mirror, demo, 0, 0.5), seat)
+    assert not mirror.held and min(_touching(mirror)) > 0.05
+    assert mirror.model.geom("ball").rgba[3] == 0
+    fingers = mirror.data.qpos[mirror._finger_qadr]
+    np.testing.assert_allclose(fingers, 0, atol=1e-9)
+    # 잡고 들었다
+    np.testing.assert_allclose(
+        _play(mirror, demo, 0.6, 6.5) - seat, (0, 0, LIFT_M), atol=1e-4
+    )
+    assert mirror.held and max(_touching(mirror)) < 0.014
+    np.testing.assert_allclose(mirror.data.qpos[mirror._finger_qadr], 0.0026)
+    # 기울인다: IMU가 없어도 관절각에서 같은 기울기가 나온다
+    _play(mirror, demo, 6.6, 9.0)
+    config_tilt = Demo(True).message(9.0)["tilt_deg"]
+    assert np.abs(config_tilt).max() > 2
+    np.testing.assert_allclose(np.degrees(mirror.tilt_rad), config_tilt, atol=0.01)
+    board, ball = mirror.data.body("board"), mirror.data.body("ball")
+    local = board.xmat.reshape(3, 3).T @ (ball.xpos - board.xpos)
+    expected = demo.message(9.0)["ball"]
+    np.testing.assert_allclose(
+        local[:2] * 1000, (expected["x"], expected["y"]), atol=1e-6
+    )
+    assert mirror.model.geom("ball").rgba[3] == 1
+    # 내려놓고 물러난다: 판은 놓은 자리에 남는다
+    np.testing.assert_allclose(_play(mirror, demo, 9.1, 21.5), seat, atol=1e-4)
+    assert not mirror.held and min(_touching(mirror)) > 0.05
+    assert mirror.model.geom("ball").rgba[3] == 0
+
+
+def test_screen_opened_while_the_board_is_already_held(maze):
+    mirror = LiveMirror(maze)
+    message = Demo(imu=False).message(9.0)
+    mirror.apply(parse_message(json.dumps(message).encode()))
+    np.testing.assert_allclose(
+        np.degrees(mirror.tilt_rad), Demo(True).message(9.0)["tilt_deg"], atol=0.01
+    )
+    # 팔 값이 끊기면 마지막 자세로 남는다
+    joints = mirror.joints_rad.copy()
+    mirror.apply(parse_message(b'{"source": "x"}'))
+    np.testing.assert_array_equal(mirror.joints_rad, joints)
+    assert not mirror.held
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b"[]",
+        b"{}",
+        b'{"source": "x", "joints_deg": [[1, 2], [3, 4]]}',
+        b'{"source": "x", "tilt_deg": [NaN, 0]}',
+        b'{"source": "x", "ball": {"x": 1, "y": 2}}',
+        b'{"source": "x", "holding": [true]}',
+    ],
+)
+def test_broken_messages_are_rejected(body):
+    with pytest.raises(ValueError, match="형식"):
+        parse_message(body)
+
+
+def test_receiver_keeps_the_newest_and_forgets_old_messages(monkeypatch):
+    receiver = LiveReceiver(port=0)
+    assert receiver.latest() is None
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        for body in (b'{"source": "a"}', b'{"source": "b"}', b"broken"):
+            sender.sendto(body, ("127.0.0.1", receiver.port))
+    time.sleep(0.05)
+    assert receiver.latest().source == "b"
+    assert "형식" in receiver.last_error
+    monkeypatch.setattr(live_twin, "STALE_SEC", 0.0)
+    assert receiver.latest() is None
+    receiver.close()
