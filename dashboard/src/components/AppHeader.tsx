@@ -1,9 +1,10 @@
 const PAGES = [
   { href: 'index.html', label: '라이브 트윈' },
+  { href: 'replay.html', label: '실물 기록' },
   { href: 'history.html', label: '학습 기록' },
 ];
 
-/** 두 페이지가 함께 쓰는 머리글. */
+/** 모든 페이지가 함께 쓰는 머리글. */
 export function AppHeader({ current }: { current: string }) {
   return (
     <header className="app-header">

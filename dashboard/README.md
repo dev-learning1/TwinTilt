@@ -3,6 +3,7 @@
 FR5 양팔 미로판의 상태를 보여 주는 **읽기 전용** 화면이다. React 18 + TypeScript + Vite.
 
 > **라이브 화면은 MuJoCo 시뮬레이션**이다. ROS 2에 연결하지 않으며, 로봇에 명령을 보내지 않는다.
+> **실물 기록 화면은 `run_real`이 남긴 기록**(`captures/run_real/`)을 다시 그린다. 이 화면도 로봇에 연결하지 않는다.
 > **학습 기록 화면은 실제 TensorBoard 기록**(`runs/`)이다.
 
 ## 라이브 화면 (MuJoCo 연동)
@@ -23,6 +24,17 @@ TWINTILT_POLICY=$PWD/../runs/ppo/env-v3/<실행>/checkpoints/best.zip npm run de
 `?source=mock`은 MuJoCo 없이 모의 데이터로 그리는 이전 화면이다
 (`?mode=shadow`, `?conn=disconnected`는 모의 화면에서만 동작한다).
 
+## 실물 기록 화면
+
+`captures/run_real/<실행>/`의 `episodes.csv`와 `ep<번호>_cycles.csv`를 읽어 한 판씩 MuJoCo로 다시 그린다.
+실행과 판을 고르고, 멈추거나 원하는 시각으로 옮길 수 있다. 새로 기록한 실행은 10초 안에 목록에 나온다.
+`captures/`는 git에 없으므로 기록한 PC에서만 볼 수 있다.
+
+- 팔은 측정한 관절각, 판 기울기는 IMU, 공은 카메라로 추정한 위치다. 물리를 계산하지 않는다.
+- 팔 배치는 실측값(`IkControllerConfig.real`)이라 라이브 화면과 다르다.
+- 판의 높이와 위치는 재지 않으므로 두 손의 가운데에 그린다.
+- 바닥과 팔 아래 받침은 표시용이다. 그리퍼 모델이 실물보다 13 mm 짧아 손끝이 손잡이보다 조금 위에 보인다.
+
 ## 학습 기록 보관
 
 학습 기록 화면이 열려 있으면 15초마다 `scripts/sync_dashboard_history.py`가 `runs/`의 새 기록을
@@ -42,7 +54,7 @@ python scripts/sync_dashboard_history.py
 ```bash
 cd dashboard
 npm ci            # package-lock.json에 적힌 버전 그대로 설치
-npm run dev       # http://127.0.0.1:8080/ (라이브), /history.html (학습 기록)
+npm run dev       # http://127.0.0.1:8080/ (라이브), /replay.html (실물 기록), /history.html (학습 기록)
 npm test          # 계산·페이지 시험
 npm run build     # 타입 검사 후 dist/ 생성
 ```

@@ -1,44 +1,46 @@
-import { useEffect } from 'react';
-import { MUJOCO_URL, type MujocoState } from '../../domain/mujoco';
+import { useEffect, type ReactNode } from 'react';
+import type { MujocoState } from '../../domain/mujoco';
 import type { CameraKey } from '../../domain/OrbitCamera';
 import { useOrbitCamera } from '../../hooks/useOrbitCamera';
 import { MujocoStream } from '../live/MujocoStream';
 import { ViewportFrame } from './ViewportFrame';
 
 interface MujocoViewportProps {
+  /** 브리지 주소 */
+  url: string;
   state: MujocoState;
   online: boolean;
   error: string | null;
   initialCamera: CameraKey;
+  /** 위 줄 오른쪽 */
+  readouts: ReactNode;
+  /** 아래 줄 왼쪽: 무엇을 보여 주는 화면인지 */
+  note: string;
+  /** 아래 줄 오른쪽: 팔 자세가 어디서 오는지 */
+  armsNote: string;
 }
 
 /** MuJoCo 영상 화면. 시점 버튼·드래그·휠 값을 브리지의 카메라에 보낸다. */
-export function MujocoViewport({ state, online, error, initialCamera }: MujocoViewportProps) {
+export function MujocoViewport({ url, state, online, error, initialCamera, readouts, note, armsNote }: MujocoViewportProps) {
   const orbit = useOrbitCamera(initialCamera);
   const { camera } = orbit;
   const { tilt, spin, zoom } = camera;
 
   useEffect(() => {
-    if (online) void fetch(`${MUJOCO_URL}/camera?tilt=${tilt}&spin=${spin}&zoom=${zoom}`).catch(() => {});
-  }, [online, state.instance, tilt, spin, zoom]);
+    if (online) void fetch(`${url}/camera?tilt=${tilt}&spin=${spin}&zoom=${zoom}`).catch(() => {});
+  }, [url, online, state.instance, tilt, spin, zoom]);
 
   return (
     <ViewportFrame
       label="MuJoCo 화면"
       className="mujoco"
       orbit={orbit}
-      readouts={
-        <>
-          <span>MuJoCo · {state.run || '-'}</span>
-          <span>성공 {state.successes} / {state.episodes}</span>
-          <span className="ink">t = {state.t.toFixed(1)} s</span>
-        </>
-      }
+      readouts={readouts}
       footer={
         <>
-          <span>학습한 정책이 푸는 시뮬레이션 · 실물 로봇과 연결되지 않음</span>
+          <span>{note}</span>
           <span>{camera.free ? '드래그로 회전 · 휠로 확대' : camera.hint}</span>
-          <span className="mono">팔은 판 자세를 IK로 따라감</span>
+          <span className="mono">{armsNote}</span>
         </>
       }
       notice={online ? null : {
@@ -47,7 +49,7 @@ export function MujocoViewport({ state, online, error, initialCamera }: MujocoVi
         detail: error,
       }}
     >
-      <MujocoStream name="view" alt="MuJoCo에서 FR5 두 팔이 미로판을 기울이는 화면" online={online} instance={state.instance} />
+      <MujocoStream url={url} name="view" alt="MuJoCo에서 FR5 두 팔이 미로판을 기울이는 화면" online={online} instance={state.instance} />
     </ViewportFrame>
   );
 }

@@ -1,4 +1,4 @@
-/* 라이브 트윈 페이지 */
+/* 라이브 트윈·실물 기록 페이지 */
 .live { display: flex; flex-wrap: wrap; gap: 16px; max-width: 1680px; margin: 0 auto; padding: 20px 24px 24px; }
 .column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .main-column { flex: 999 1 640px; }
@@ -118,3 +118,16 @@
 .top-right { right: 10px; top: 8px; }
 .bottom-left { left: 10px; bottom: 8px; }
 .overlay.dim { background: rgb(10 9 8 / 60%); font-size: 13px; }
+
+/* 실물 기록 재생 조작 */
+.replay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.replay-run { display: flex; align-items: center; gap: 8px; }
+.replay-run select, .episode, .play {
+  min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--bg-deep); color: var(--ink); font: inherit; font-size: 13px;
+}
+.replay-episodes { display: flex; flex-wrap: wrap; gap: 4px; }
+.episode.failed { color: var(--warn); }
+.episode[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+.play { min-width: 88px; font-weight: 600; }
+.replay-row input[type='range'] { flex: 1 1 200px; accent-color: var(--accent); }
