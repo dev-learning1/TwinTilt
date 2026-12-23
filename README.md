@@ -143,7 +143,8 @@ python scripts/evaluate.py --exp ppo-curriculum mappo-curriculum   # 1~4단계 �
 python scripts/export_onnx.py runs/ppo/env-v2/<실험ID>_s0   # best → checkpoints/best.onnx (--checkpoint last, --out 경로)
 python scripts/evaluate.py --onnx runs/ppo/env-v2/<실험ID>_s0/checkpoints/best.onnx   # 내보낸 파일을 시뮬레이션에서 평가
 
-# FR5 2대 ROS 2 드라이버 (ROS 2 Humble, 공유기 네트워크 192.168.57.x)
+# FR5 2대 ROS 2 드라이버 (선택: 상태 확인용. 실물 제어는 run_real·tilt_speed·plate_ctl이 Fairino C++ SDK로 직접 한다)
+# ROS 2 Humble, 공유기 네트워크 192.168.57.x
 sudo apt install -y ros-humble-hardware-interface
 ros/setup_fr5_driver.sh                          # 처음 한 번: 공식 드라이버 받기 → patch → 빌드 (ros/ws/)
 source ros/ws/install/setup.bash

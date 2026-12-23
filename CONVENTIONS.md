@@ -4,7 +4,7 @@
 > 커밋 메시지·Git 규칙은 [`COMMIT_RULES.md`](./COMMIT_RULES.md)를 본다. 규칙을 바꾸려면 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 6절 절차를 따른다.
 > 리포: [`DTRos2/TwinTilt`](https://github.com/DTRos2/TwinTilt)
 > 기간: **2026.12.9 ~ 2026.12.31** (관문 일정은 [`COMMIT_RULES.md`](./COMMIT_RULES.md) 4절)
-> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 드라이버) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
+> 개발 환경: **C++17 (주 언어)** · CMake · Python (학습 생태계) · MuJoCo · Gymnasium · PettingZoo · Stable-Baselines3 · OpenCV · FAIRINO FR5 SDK · ROS 2 Humble (FR5 상태 확인·표시용) · GitHub (버전은 `CMakeLists.txt`·`pyproject.toml`에 고정한다)
 
 ---
 
@@ -61,7 +61,7 @@
 | 13 | 카메라 보정 | **C++** | `core/src/vision/board_pose.cpp` (ArUco → 판 자세, B). 판 자세 → 투영은 `pinhole_board_projection.cpp` (A) | - |
 | 14 | 공 추적 | **C++** | `core/src/vision/ball_tracker.cpp` | - (실시간 루프) |
 | 15 | IK 제어기 | **C++** | `core/src/control/ik_controller.cpp` | - (실시간 루프) |
-| 16 | FR5 통신 | **C++** (Fairino 공식 ROS 2 드라이버) | `ros/` (`fr5_driver.repos`, `setup_fr5_driver.sh`, `patches/`, `twintilt_bringup/`) | - (공식 드라이버 `frcobot_ros2`를 고정 커밋으로 받아 patch해 쓴다. 리포에는 patch와 launch만 둔다. 12.11 변경) |
+| 16 | FR5 통신 | **C++** (Fairino C++ SDK) | `core/apps/` (`run_real`, `tilt_speed`, `plate_ctl`) | - (SDK로 두 팔을 직접 제어한다: ServoJ 8 ms, 전송은 기본값 XML-RPC. 12.21 변경: 8 ms 주기를 놓친 비율이 SDK 0.04%, ROS 2 서비스 0.82%. 공식 ROS 2 드라이버(`ros/`)는 제어에 쓰지 않고 디지털 트윈 표시용으로만 검토한다) |
 | 17 | 안전 기능 | **C++** | `core/src/control/safety.cpp` | - (실제 로봇 명령 경로) |
 | 18 | 정책 실행 노드 | **C++** | `core/src/policy/onnx_policy.cpp` (`OnnxPolicy`, 라이브러리 `twintilt_policy`), `core/apps/run_real.cpp` | - (학습한 정책은 ONNX로 내보내 ONNX Runtime으로 추론. ENV_VERSION이 다르면 거부) |
 | - | 정책 내보내기 | Python | `scripts/export_onnx.py`, `twintilt/rl/export.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환. 입력 obs (B, 11), 출력 action (B, 4) |
@@ -220,7 +220,7 @@ git branch -d feature/cce-distance-map
 
 | 항목 | 규칙 |
 |---|---|
-| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). ROS 2 드라이버를 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분해 띄운다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇에는 한 PC의 드라이버만 붙인다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
+| FR5 IP·네트워크 | 두 FR5는 공유기 1대에 연결하고 IP를 `192.168.57.2`, `192.168.57.3`으로 나눈다(12.11 변경). 제어는 Fairino C++ SDK로 직접 한다(12.21 변경). ROS 2 드라이버를 띄울 때는 한 도메인에서 namespace(`/robot1`, `/robot2`)로 구분한다. IP와 namespace는 소스에 쓰지 않고 `configs/real.yaml`(장비별 값은 `configs/local/real.yaml`)에 둔다. 한 로봇은 한 PC에서만 제어한다. 평소 시험은 사람마다 다른 `ROS_DOMAIN_ID`를 쓰고, 실제 로봇을 함께 쓸 때만 맞춘다 |
 | 카메라 장치 | 장치 번호(`/dev/video0`)를 하드코딩하지 않고 설정 파일이나 인자로 받는다 |
 | 경로 | 모델·체크포인트·로그 출력 경로, 외부 SDK 경로는 인자·설정·CMake 변수로 받는다. 계정 경로(`/home/<이름>/...`)를 소스에 쓰지 않는다 |
 | 새 설정 추가 시 | `configs/*.example.yaml`을 함께 갱신하고 README 실행 절차에 반영한다 |
