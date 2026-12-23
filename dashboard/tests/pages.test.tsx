@@ -5,7 +5,9 @@ import { MockTwinSource } from '../src/domain/MockTwinSource';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { LivePage } from '../src/pages/LivePage';
 import { MujocoLivePage } from '../src/pages/MujocoLivePage';
+import { ReplayPage } from '../src/pages/ReplayPage';
 import { EMPTY_STATE } from '../src/domain/mujoco';
+import { EMPTY_REPLAY } from '../src/domain/replay';
 import { record } from './fixtures';
 
 const live = (search: string) =>
@@ -45,5 +47,25 @@ describe('pages', () => {
     expect(page(true, null)).toContain('api/mujoco/top.mjpg');
     expect(page(false, '실패')).not.toContain('mjpg');
     expect(page(false, '실패')).toContain('연결할 수 없습니다');
+  });
+
+  it('실물 기록은 고른 실행의 판과 실패를 보여 준다', () => {
+    const episode = (run: string, number: number, success: boolean) =>
+      ({ key: `${run}/${number}`, run, number, success, outcome: success ? 'success' : 'timeout', duration: 9.5 });
+    const episodes = [episode('new', 1, true), episode('new', 2, false), episode('old', 1, true)];
+    const page = (video: boolean) => {
+      const state = { ...EMPTY_REPLAY, run: 'new', replay: { ...episodes[1], end: 10.4, paused: false, video } };
+      return renderToStaticMarkup(<ReplayPage state={state} online error={null} episodes={episodes} onControl={() => {}} />);
+    };
+    const html = page(true);
+    expect(html).toContain('api/replay/view.mjpg');
+    expect(html).toContain('new · 성공 1/2판');
+    expect(html).toContain('2판 · 시간 초과 9.5초');
+    expect(html.match(/class="episode/g)).toHaveLength(2);
+    expect(html).toContain('일시정지');
+    expect(html).toContain('api/replay/real.mjpg');
+    expect(html).not.toContain('top.mjpg');
+    expect(page(false)).toContain('api/replay/top.mjpg');
+    expect(page(false)).toContain('실제 영상 없음');
   });
 });

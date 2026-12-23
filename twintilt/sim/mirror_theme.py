@@ -76,6 +76,8 @@ def _part_color(model: mujoco.MjModel, geom_id: int) -> list[float] | None:
         return WALL
     if name.startswith("handle_"):
         return HANDLE
+    if name.startswith("pedestal_"):
+        return GRIPPER
     return {"board_floor": BOARD, "ball": BALL, "exit_marker": EXIT}.get(name)
 
 

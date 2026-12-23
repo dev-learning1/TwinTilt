@@ -1,4 +1,4 @@
-/* 라이브 트윈 페이지 */
+/* 라이브 트윈·실물 기록 페이지 */
 .live { display: flex; flex-wrap: wrap; gap: 16px; max-width: 1680px; margin: 0 auto; padding: 20px 24px 24px; }
 .column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .main-column { flex: 999 1 640px; }
@@ -84,7 +84,7 @@
 .viewport.mujoco .stream { object-fit: cover; }
 .stream { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .stage .stream, .cam-frame img { pointer-events: none; }
-.cam-frame img + .cam-text { padding: 1px 6px; border-radius: 4px; background: rgb(10 9 8 / 75%); }
+.cam-frame img + .cam-text, .real-camera + .cam-text { padding: 1px 6px; border-radius: 4px; background: rgb(10 9 8 / 75%); }
 
 /* 게이지 */
 .gauge { display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -106,6 +106,9 @@
   display: flex; align-items: center; justify-content: center;
   background: #0a0908; border: 1px solid var(--line); border-radius: 10px;
 }
+/* 실제 카메라 영상: 가운데의 판만 크게 보이도록 양옆과, 프레임 번호가 적힌 위쪽을 잘라 낸다 */
+.real-camera { position: absolute; inset: 0; margin: auto; height: 100%; max-width: 100%; aspect-ratio: 10 / 9; overflow: hidden; }
+.real-camera .stream { object-fit: cover; transform: scale(1.07); transform-origin: bottom; }
 .cam-frame svg { width: 100%; height: 100%; display: block; }
 .cam-board { fill: #1e1c18; stroke: var(--stone-dark); stroke-width: 3; stroke-linejoin: round; }
 .cam-grid { fill: none; stroke: var(--line); }
@@ -118,3 +121,16 @@
 .top-right { right: 10px; top: 8px; }
 .bottom-left { left: 10px; bottom: 8px; }
 .overlay.dim { background: rgb(10 9 8 / 60%); font-size: 13px; }
+
+/* 실물 기록 재생 조작 */
+.replay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.replay-run { display: flex; align-items: center; gap: 8px; }
+.replay-run select, .episode, .play {
+  min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--bg-deep); color: var(--ink); font: inherit; font-size: 13px;
+}
+.replay-episodes { display: flex; flex-wrap: wrap; gap: 4px; }
+.episode.failed { color: var(--warn); }
+.episode[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
+.play { min-width: 88px; font-weight: 600; }
+.replay-row input[type='range'] { flex: 1 1 200px; accent-color: var(--accent); }
