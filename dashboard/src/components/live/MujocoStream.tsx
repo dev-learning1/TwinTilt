@@ -1,7 +1,7 @@
 interface MujocoStreamProps {
   /** 브리지 주소 */
   url: string;
-  name: 'view' | 'top';
+  name: 'view' | 'top' | 'real';
   alt: string;
   online: boolean;
   instance: number;

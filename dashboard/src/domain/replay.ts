@@ -18,12 +18,14 @@ export interface ReplayState extends MujocoState {
     /** 기록의 끝 [s]. 판이 끝난 뒤 수평으로 되돌리는 동작까지 들어 있다 */
     end: number;
     paused: boolean;
+    /** 실제 카메라 영상이 있는 판인지 */
+    video: boolean;
   };
 }
 
 export const EMPTY_REPLAY: ReplayState = {
   ...EMPTY_STATE,
-  replay: { key: '', number: 0, outcome: '', success: false, duration: 0, end: 0, paused: true },
+  replay: { key: '', number: 0, outcome: '', success: false, duration: 0, end: 0, paused: true, video: false },
 };
 
 const OUTCOMES: Record<string, string> = { success: '성공', timeout: '시간 초과' };

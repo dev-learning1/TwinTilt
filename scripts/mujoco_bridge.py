@@ -12,6 +12,7 @@
 
 - /view.mjpg  FR5 두 팔과 판 (시점은 /camera?tilt=&spin=&zoom=)
 - /top.mjpg   판을 위에서 본 화면
+- /real.mjpg  그때 찍은 실제 카메라 영상 (기록 재생에서 영상이 있는 판만)
 - /state      판 기울기, 공 위치, 관절각 (JSON)
 - /episodes   기록 목록 (JSON, 기록 재생에서만)
 - /control    기록 재생 조작: ?episode=<실행>/<번호>, ?t=<초>, ?paused=0|1
@@ -57,6 +58,7 @@ class PolicySource:
         self.name = episodes.run
         self.period = episodes.period
         self.mirror = DualArmMirror(episodes.maze)
+        self.images: dict[str, bytes] = {}
         self.history: deque[dict[str, float]] = deque(
             [{"pitch": 0.0, "roll": 0.0}],
             maxlen=int(HISTORY_SEC / episodes.period) + 1,
@@ -99,6 +101,8 @@ class ReplaySource:
         self.name = str(root)
         self.maze = load_maze(REAL_MAZE)
         self.mirror = RealArmMirror(self.maze)
+        # 렌더링하지 않고 그대로 보낼 화면. step이 채운다
+        self.images: dict[str, bytes] = {}
         # HTTP 스레드의 조작과 재생 스레드의 스텝이 겹치지 않게 한다
         self._lock = threading.Lock()
 
@@ -139,9 +143,11 @@ class ReplaySource:
         with self._lock:
             player = self.player
             sample = player.step()
+            photo = player.camera_jpeg()
             episode, t, paused = player.episode, player.t, player.paused
             end = player.recording.end_sec
             history = player.recording.tilt_history_rad(t, HISTORY_SEC, self.period)
+        self.images = {"real": photo} if photo else {}
         x, y = (float(value) for value in sample.ball_mm)
         vx, vy = (float(value) for value in sample.ball_vel_mmps)
         self.mirror.update(
@@ -172,6 +178,7 @@ class ReplaySource:
                 "duration": episode.duration_sec,
                 "end": end,
                 "paused": paused,
+                "video": photo is not None,
             },
         }
 
@@ -223,7 +230,7 @@ def simulate(source: PolicySource | ReplaySource, frames: Frames) -> None:
             next_tick = time.monotonic()
             continue
         state = {"instance": instance, **source.step()}
-        frames.publish(renderer.render(frames.camera), state)
+        frames.publish(renderer.render(frames.camera) | source.images, state)
         next_tick += source.period
         delay = next_tick - time.monotonic()
         if delay > 0:
@@ -244,7 +251,7 @@ def make_handler(
             if name == "state":
                 frames.wait_newer(0)
                 self._send("application/json", json.dumps(frames.state).encode())
-            elif name in ("view.mjpg", "top.mjpg"):
+            elif name in ("view.mjpg", "top.mjpg", "real.mjpg"):
                 self._stream(name.split(".")[0])
             elif name == "camera":
                 self._set_camera(parse_qs(url.query))

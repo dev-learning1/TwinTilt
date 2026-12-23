@@ -31,6 +31,7 @@ TWINTILT_POLICY=$PWD/../runs/ppo/env-v3/<실행>/checkpoints/best.zip npm run de
 `captures/`는 git에 없으므로 기록한 PC에서만 볼 수 있다.
 
 - 팔은 측정한 관절각, 판 기울기는 IMU, 공은 카메라로 추정한 위치다. 물리를 계산하지 않는다.
+- `run_real --video`로 기록한 판은 "위에서 본 판"에 실제 카메라 영상(`ep<번호>.avi`)이 나온다. 그 순간 공 위치를 구한 카메라 프레임을 보여 주므로 MuJoCo 화면과 시각이 맞는다. 영상이 없는 판은 MuJoCo 화면이 나온다.
 - 팔 배치는 실측값(`IkControllerConfig.real`)이라 라이브 화면과 다르다.
 - 판의 높이와 위치는 재지 않으므로 두 손의 가운데에 그린다.
 - 바닥과 팔 아래 받침은 표시용이다. 그리퍼 모델이 실물보다 13 mm 짧아 손끝이 손잡이보다 조금 위에 보인다.

@@ -1,5 +1,6 @@
 import { LiveLayout } from '../components/live/LiveLayout';
 import { MujocoCameraPanel } from '../components/live/MujocoCameraPanel';
+import { RealCameraPanel } from '../components/live/RealCameraPanel';
 import { ReplayControls } from '../components/live/ReplayControls';
 import { MujocoViewport } from '../components/twin/MujocoViewport';
 import { REPLAY_URL } from '../domain/mujoco';
@@ -44,7 +45,11 @@ export function ReplayPage({ state, online, error, episodes, onControl }: Replay
       frame={state}
       history={state.history}
     >
-      <MujocoCameraPanel url={REPLAY_URL} ball={state.ball} online={online} instance={state.instance} />
+      {replay.video ? (
+        <RealCameraPanel ball={state.ball} online={online} instance={state.instance} />
+      ) : (
+        <MujocoCameraPanel url={REPLAY_URL} ball={state.ball} online={online} instance={state.instance} aside="MuJoCo 화면 · 이 판은 실제 영상 없음" />
+      )}
     </LiveLayout>
   );
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+import struct
 
 import numpy as np
 import pytest
@@ -12,7 +13,13 @@ import twintilt_core
 from twintilt.sim.fr5_mirror import REAL_LEVEL_JOINTS_DEG, RealArmMirror
 from twintilt.sim.maze_gen import REAL_MAZE
 from twintilt.sim.maze_model import load_maze
-from twintilt.sim.real_replay import COLUMNS, Recording, ReplayPlayer, find_episodes
+from twintilt.sim.real_replay import (
+    COLUMNS,
+    FRAME_COLUMN,
+    Recording,
+    ReplayPlayer,
+    find_episodes,
+)
 
 PERIOD = 0.05
 
@@ -94,6 +101,44 @@ def test_player_stops_at_the_end_and_replays(tmp_path):
     assert (player.episode.number, player.t, player.paused) == (2, 0.0, False)
     with pytest.raises(KeyError):
         player.select("../run/1")
+
+
+def _write_video(path, images, frames, index=True):
+    """images를 담은 AVI와 프레임 목록. 장마다 길이가 달라 홀수 크기의 채움도 거친다."""
+
+    def chunk(name, body):
+        return name + struct.pack("<I", len(body)) + body + b"\0" * (len(body) % 2)
+
+    movi, entries = b"movi", b""
+    for image in images:
+        entries += struct.pack("<4sIII", b"00dc", 16, len(movi), len(image))
+        movi += chunk(b"00dc", image)
+    body = b"AVI " + chunk(b"LIST", b"hdrl" + bytes(8)) + chunk(b"LIST", movi)
+    path.write_bytes(chunk(b"RIFF", body + (chunk(b"idx1", entries) if index else b"")))
+    rows = [f"{i},{frame},0" for i, frame in enumerate(frames)]
+    text = "\n".join(["video_index,frame,t", *rows]) + "\n"
+    path.with_name(f"{path.name}.frames.csv").write_text(text)
+
+
+def test_video_shows_the_frame_the_ball_was_measured_in(tmp_path, capsys):
+    # 카메라는 0→1초에 100→160번, 영상은 20번에 한 장
+    camera = np.floor(np.linspace(100, 160, 126))
+    run = _write_run(tmp_path, "run", episodes=4, **{FRAME_COLUMN: camera})
+    images = [b"a", b"bbbb", b"ccc"]
+    _write_video(run / "ep001.avi", images, [100, 120, 140])
+    _write_video(run / "ep002.avi", images, [100, 120])
+    _write_video(run / "ep003.avi", images, [100, 120, 140], index=False)
+    player = ReplayPlayer(tmp_path, PERIOD)
+    shown = []
+    for t in (0.0, 0.3, 0.4, 1.0):
+        player.seek(t)
+        shown.append(player.camera_jpeg())
+    assert shown == [b"a", b"a", b"bbbb", b"ccc"]
+    # 읽지 못하는 영상과 영상 없는 판도 기록은 재생한다
+    for number, message in ((2, "3장인데"), (3, "색인이 없습니다"), (4, "")):
+        player.select(f"run/{number}")
+        assert player.camera_jpeg() is None
+        assert message in capsys.readouterr().err
 
 
 def test_real_mirror_puts_both_hands_on_the_board():

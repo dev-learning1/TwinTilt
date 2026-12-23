@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import struct
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +15,7 @@ JOINT_COLUMNS = [[f"meas{side}{i}" for i in range(1, 7)] for side in SIDES]
 TILT_COLUMNS = ["imu_pitch_f", "imu_roll_f"]
 BALL_COLUMNS = ["ball_est_x", "ball_est_y", "ball_est_vx", "ball_est_vy"]
 COLUMNS = ["t", *JOINT_COLUMNS[0], *JOINT_COLUMNS[1], *TILT_COLUMNS, *BALL_COLUMNS]
+FRAME_COLUMN = "ball_frame"
 
 
 @dataclass(frozen=True)
@@ -84,12 +87,13 @@ class Recording:
             ]
             if missing:
                 raise ValueError(f"{path}: 열이 없습니다 {missing}")
-            rows = [[float(row[name] or "nan") for name in COLUMNS] for row in reader]
+            names = [*COLUMNS, FRAME_COLUMN]
+            rows = [[float(row.get(name) or "nan") for name in names] for row in reader]
         if not rows:
             raise ValueError(f"{path}: 기록이 비어 있습니다")
         values = np.array(rows)
         # 공은 가려지면 추정이 끊길 수 있다. 그동안은 마지막 위치에 둔다
-        for column in range(len(COLUMNS) - len(BALL_COLUMNS), len(COLUMNS)):
+        for column in range(len(COLUMNS) - len(BALL_COLUMNS), len(names)):
             _hold_last(values[:, column])
         if not np.isfinite(values).all():
             raise ValueError(f"{path}: 관절이나 IMU 값이 빈 행이 있습니다")
@@ -98,6 +102,7 @@ class Recording:
         self._tilt = np.radians(values[:, 13:15])
         self._ball = values[:, 15:17]
         self._velocity = values[:, 17:19]
+        self._frame = values[:, 19].astype(int)
 
     @property
     def end_sec(self) -> float:
@@ -110,6 +115,10 @@ class Recording:
     def at(self, t: float) -> Sample:
         i = int(self._index(t))
         return Sample(self._joints[i], self._tilt[i], self._ball[i], self._velocity[i])
+
+    def camera_frame(self, t: float) -> int:
+        """t에 공 위치를 구한 카메라 프레임의 번호."""
+        return int(self._frame[self._index(t)])
 
     def tilt_history_rad(self, t: float, window_sec: float, period_sec: float):
         """t까지 window_sec 동안의 (n,2) 기울기, 오래된 것부터. 시작 전은 첫 값으로 채운다."""
@@ -125,6 +134,66 @@ def _hold_last(column: np.ndarray) -> None:
         return
     last = np.searchsorted(good, np.arange(len(column)), side="right") - 1
     column[:] = column[good[np.clip(last, 0, None)]]
+
+
+class EpisodeVideo:
+    """run_real --video가 남긴 카메라 영상(MJPG AVI). 프레임을 풀지 않고 JPEG 그대로 꺼낸다."""
+
+    def __init__(self, path: Path) -> None:
+        """
+        Raises:
+            OSError: 영상이나 프레임 목록이 없을 때.
+            ValueError: 형식이 다르거나 프레임 목록과 수가 다를 때.
+        """
+        self.path = path
+        with Path(f"{path}.frames.csv").open(newline="", encoding="utf-8") as file:
+            self._frames = [int(row["frame"]) for row in csv.DictReader(file)]
+        self._chunks = _avi_frames(path)
+        if not self._frames or len(self._chunks) != len(self._frames):
+            raise ValueError(
+                f"{path}: 영상은 {len(self._chunks)}장인데 프레임 목록은 {len(self._frames)}장입니다"
+            )
+
+    def jpeg(self, frame: int) -> bytes:
+        """카메라 프레임 번호가 frame이거나 그 바로 앞인 장면. 영상은 카메라보다 드문드문 남는다."""
+        i = max(int(np.searchsorted(self._frames, frame, side="right")) - 1, 0)
+        offset, size = self._chunks[i]
+        with self.path.open("rb") as file:
+            file.seek(offset)
+            return file.read(size)
+
+
+def _avi_frames(path: Path) -> list[tuple[int, int]]:
+    """AVI의 색인(idx1)에서 영상 프레임마다 (파일에서의 위치, 크기)."""
+    movi = None
+    with path.open("rb") as file:
+        if file.read(12)[8:] != b"AVI ":
+            raise ValueError(f"{path}: AVI 파일이 아닙니다")
+        while len(head := file.read(8)) == 8:
+            name, size = struct.unpack("<4sI", head)
+            start = file.tell()
+            if name == b"LIST" and file.read(4) == b"movi":
+                movi = start
+            elif name == b"idx1" and movi is not None:
+                entries = struct.iter_unpack("<4sIII", file.read(size // 16 * 16))
+                return [
+                    (movi + offset + 8, length)
+                    for chunk, _, offset, length in entries
+                    if chunk == b"00dc"
+                ]
+            file.seek(start + size + size % 2)
+    raise ValueError(f"{path}: 색인이 없습니다 (기록이 중간에 끊긴 영상)")
+
+
+def _open_video(path: Path) -> EpisodeVideo | None:
+    """영상 없이 기록한 판이면 None. 읽지 못하는 영상은 알리고 없는 것으로 본다."""
+    if not path.is_file():
+        return None
+    try:
+        return EpisodeVideo(path)
+    except (OSError, ValueError) as error:
+        print(f"영상을 읽지 못했습니다: {error}", file=sys.stderr, flush=True)
+        return None
 
 
 class ReplayPlayer:
@@ -151,6 +220,7 @@ class ReplayPlayer:
         """
         episode = {item.key: item for item in find_episodes(self.root)}[key]
         self.recording = Recording(episode.path)
+        self.video = _open_video(episode.path.with_name(f"ep{episode.number:03d}.avi"))
         self.episode = episode
         self.t = 0.0
         self.paused = False
@@ -163,6 +233,12 @@ class ReplayPlayer:
         if self.t >= self.recording.end_sec:
             self.t = 0.0
         self.paused = False
+
+    def camera_jpeg(self) -> bytes | None:
+        """지금 시각의 실제 카메라 화면. 영상이 없는 판이면 None."""
+        if self.video is None:
+            return None
+        return self.video.jpeg(self.recording.camera_frame(self.t))
 
     def step(self) -> Sample:
         if not self.paused:
