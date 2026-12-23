@@ -162,7 +162,8 @@ ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
 python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.png
 
 # 실제 로봇 (비상정지 버튼 대기 필수)
-./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx
+./build/core/apps/run_real plan --policy <경로>.onnx   # 움직이지 않음: 정책·설정·IK 범위 확인
+./build/core/apps/run_real go --policy <경로>.onnx --episodes 10
 
 # Python 시험
 python -m pytest -q tests
