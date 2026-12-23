@@ -15,6 +15,13 @@
 // PPO와 MAPPO를 비교할 때는 같은 값을 쓴다. 값은 episodes.csv의 action_scale 열에 남는다.
 //
 // 에피소드마다 사람이 공을 출발점에 놓고 Enter를 누른다. 공이 보이고 멈추면 시작한다 (q를 넣으면 끝낸다).
+// 공이 출발점에서 30 mm 넘게 떨어져 있으면 알리고, 다시 놓을지(Enter) 그대로 시작할지(g) 묻는다.
+// 출구 구멍에 공이 남은 채 시작하면 바로 성공으로 기록된다 (12.23). 시작 위치는 episodes.csv의 start_ball_* 열에 남는다.
+//
+// 판 roll 확인 (--roll-warn-deg, 기본 0.3): 판은 그리퍼 안에서 roll로 조금씩 밀린다 (12.23: 10회에 0.2~0.4°).
+// 에피소드마다 IMU 영점 대비 roll을 출력하고 기준을 넘으면 경고한다. 시작은 막지 않는다.
+// 공이 출발점에 가만히 있지 못할 만큼 밀리면 q로 끝내고 판을 내려놓아 다시 잡는다.
+// 다시 잡지 않고 실행만 다시 하면 IMU 영점이 새로 잡혀 밀린 만큼이 안 보인다. 값은 episodes.csv의 start_imu_roll_deg 열에 남는다.
 //
 // 루프 (tilt_speed와 같은 8 ms ServoJ):
 //   8 ms마다  팔 상태 읽기 → SafetyFilter.Step(목표 기울기) → 두 팔 ServoJ
@@ -104,6 +111,7 @@ struct Settings {
   control::TiltActionConfig action;
   obs::ObsConfig obs;
   real::EpisodeJudgeConfig judge;
+  double roll_warn_deg = 0.3;  // 시작 전 판 roll이 이 값을 넘게 밀렸으면 경고 [°]
   io::Fr5Network net;
   io::MazeFile maze;
   vision::CameraSettings camera;
@@ -163,6 +171,8 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   s.judge.max_episode_sec = GetNumber(args, "max-episode-sec", "60");
   const real::EpisodeJudge check(s.judge);  // 값 검사
   (void)check;
+  s.roll_warn_deg = GetNumber(args, "roll-warn-deg", "0.3");
+  if (!(s.roll_warn_deg > 0.0)) throw std::invalid_argument("--roll-warn-deg는 0보다 커야 합니다");
 
   s.out_dir = Get(args, "out-dir", "captures/run_real/" + NowStamp());
   return s;
@@ -215,6 +225,8 @@ struct EpisodeResult {
   int limited = 0;  // SafetyFilter가 목표를 줄인 주기 수 (속도·기울기 한계)
   double min_exit_dist_m = kNan;
   std::optional<Eigen::Vector2d> last_meas_m;
+  double start_pitch_deg = kNan, start_roll_deg = kNan;  // 시작 전 수평 자세에서 IMU 영점 대비 기울기
+  Eigen::Vector2d start_ball_m{kNan, kNan};              // 시작할 때 공 위치
 };
 
 struct Loop {
@@ -462,46 +474,74 @@ void StartSafety(Arm (&arm)[2], control::SafetyFilter& safety, const Eigen::Vect
   if (reason != control::StopReason::kNone) throw std::runtime_error("SafetyFilter 시작 거부: 이유 " + std::to_string(static_cast<int>(reason)));
 }
 
-// 사람이 공을 놓고 Enter를 누르면, 공이 보이고 멈출 때까지 기다린다. q·입력 끝·Ctrl+C면 false
-bool WaitForBall(const Settings& s, vision::BoardTiltCamera& camera, int episode) {
+// 수평 자세로 서 있는 판의 IMU 기울기 (pitch, roll) [°]를 0.5초 평균한다. IMU 값이 없거나 끊기면 NaN
+Eigen::Vector2d MeasureStillTilt(const sensing::ImuSerialReader& imu) {
+  constexpr int kSamples = 25;
+  Eigen::Vector2d sum = Eigen::Vector2d::Zero();
+  for (int i = 0; i < kSamples; ++i) {
+    const sensing::ImuSerialReader::Reading r = imu.Latest();
+    if (!r.tilt_valid || r.age_sec > 0.5) return {kNan, kNan};
+    sum += Eigen::Vector2d(r.tilt.pitch_deg, r.tilt.roll_deg);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return sum / kSamples;
+}
+
+// 사람이 공을 놓고 Enter를 누르면, 공이 보이고 멈출 때까지 기다려 그 위치 [m]를 돌려준다. q·입력 끝·Ctrl+C면 std::nullopt.
+// 공이 출발점에서 kStartRadiusM보다 멀면 다시 놓을지, 그대로 시작할지 묻는다
+std::optional<Eigen::Vector2d> WaitForBall(const Settings& s, vision::BoardTiltCamera& camera, const sensing::ImuSerialReader& imu, int episode) {
+  constexpr double kStartRadiusM = 0.03;
+  bool anywhere = false;  // 사람이 지금 위치에서 시작하기로 했다
+  std::string line;
+  std::printf("\n[에피소드 %d/%d] 공을 출발점(%.1f, %.1f mm)에 놓고 Enter (끝내려면 q): ", episode, s.episodes, s.maze.start_m.x() * 1000.0,
+              s.maze.start_m.y() * 1000.0);
+  std::fflush(stdout);
   for (;;) {
-    std::printf("\n[에피소드 %d/%d] 공을 출발점(%.1f, %.1f mm)에 놓고 Enter (끝내려면 q): ", episode, s.episodes, s.maze.start_m.x() * 1000.0,
-                s.maze.start_m.y() * 1000.0);
-    std::fflush(stdout);
-    std::string line;
-    if (!std::getline(std::cin, line) || g_interrupt || line == "q") return false;
+    if (!std::getline(std::cin, line) || g_interrupt || line == "q") return std::nullopt;
+    if (line == "g") anywhere = true;
     const double t_end = MonotonicSec() + s.start_wait_sec;
     double still_since = -1.0;
-    while (MonotonicSec() < t_end && !g_interrupt) {
+    std::optional<Eigen::Vector2d> still_pos;
+    while (MonotonicSec() < t_end && !g_interrupt && !still_pos) {
       const double now = MonotonicSec();
       const auto est = camera.EstimateBall(now);
       if (est && est->since_measurement_sec < 0.1 && est->vel_mps.norm() < s.still_speed_mps) {
         if (still_since < 0.0) still_since = now;
-        if (now - still_since >= 0.5) {
-          const double d = (est->pos_m - s.maze.start_m).norm();
-          std::printf("공 (%.1f, %.1f) mm, 출발점에서 %.1f mm%s\n", est->pos_m.x() * 1000.0, est->pos_m.y() * 1000.0, d * 1000.0,
-                      d > 0.03 ? " (출발점과 다르지만 그대로 시작합니다)" : "");
-          return true;
-        }
+        if (now - still_since >= 0.5) still_pos = est->pos_m;
       } else {
         still_since = -1.0;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
-    if (g_interrupt) return false;
-    std::printf("공이 보이지 않거나 멈추지 않았습니다 (%.0f초). 다시 놓아 주세요\n", s.start_wait_sec);
+    if (g_interrupt) return std::nullopt;
+    if (!still_pos) {
+      const Eigen::Vector2d tilt = MeasureStillTilt(imu);
+      std::printf("공이 보이지 않거나 멈추지 않았습니다 (%.0f초). 지금 판 roll은 영점에서 %+.2f°입니다\n", s.start_wait_sec, tilt[1]);
+      std::printf("다시 놓고 Enter (판이 기울어 공이 가만히 있지 못하면 q로 끝내고, 판을 내려놓아 다시 잡으세요): ");
+      std::fflush(stdout);
+      anywhere = false;
+      continue;
+    }
+    const double d = (*still_pos - s.maze.start_m).norm();
+    std::printf("공 (%.1f, %.1f) mm, 출발점에서 %.1f mm\n", still_pos->x() * 1000.0, still_pos->y() * 1000.0, d * 1000.0);
+    if (d <= kStartRadiusM || anywhere) return still_pos;
+    std::printf("공이 출발점에서 %.0f mm 넘게 떨어져 있습니다\n", kStartRadiusM * 1000.0);
+    if ((*still_pos - s.judge.exit_m).norm() <= s.judge.lost_exit_radius_m) std::printf("주의: 공이 출구에 있습니다. 그대로 시작하면 바로 성공으로 기록됩니다\n");
+    std::printf("출발점에 다시 놓고 Enter, 그대로 시작하려면 g + Enter, 끝내려면 q: ");
+    std::fflush(stdout);
   }
 }
 
 void WriteSummary(const std::string& path, const std::vector<EpisodeResult>& results, double action_scale) {
   std::ofstream f(path);
-  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,why\n";
-  char buf[256];
+  f << "episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,start_imu_pitch_deg,start_imu_roll_deg,start_ball_x_mm,start_ball_y_mm,why\n";
+  char buf[400];
   for (size_t i = 0; i < results.size(); ++i) {
     const auto& r = results[i];
     const double lx = r.last_meas_m ? r.last_meas_m->x() * 1000.0 : kNan, ly = r.last_meas_m ? r.last_meas_m->y() * 1000.0 : kNan;
-    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,%.2f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
-                  real::IsSuccess(r.outcome) ? 1 : 0, r.duration_sec, r.steps, r.late, r.limited, r.min_exit_dist_m * 1000.0, lx, ly, action_scale);
+    std::snprintf(buf, sizeof(buf), "%zu,%s,%d,%.3f,%d,%d,%d,%.1f,%.1f,%.1f,%.2f,%.3f,%.3f,%.1f,%.1f,", i + 1, r.interrupted ? "interrupted" : real::OutcomeName(r.outcome),
+                  real::IsSuccess(r.outcome) ? 1 : 0, r.duration_sec, r.steps, r.late, r.limited, r.min_exit_dist_m * 1000.0, lx, ly, action_scale, r.start_pitch_deg, r.start_roll_deg,
+                  r.start_ball_m.x() * 1000.0, r.start_ball_m.y() * 1000.0);
     f << buf << '"' << r.why << "\"\n";
   }
 }
@@ -576,8 +616,18 @@ int Run(int argc, char** argv) {
 
   Loop loop{s, arm, safety, *camera, *imu, policy, builder, judge};
   std::vector<EpisodeResult> results;
+  bool imu_lost = false;  // 시작 전에 IMU 값이 끊겨 세션을 끝냈다
   for (int ep = 1; ep <= s.episodes && !g_interrupt; ++ep) {
-    if (!WaitForBall(s, *camera, ep)) break;
+    const std::optional<Eigen::Vector2d> start_ball_m = WaitForBall(s, *camera, *imu, ep);
+    if (!start_ball_m) break;
+    const Eigen::Vector2d start_tilt_deg = MeasureStillTilt(*imu);
+    if (!start_tilt_deg.allFinite()) {
+      std::printf("시작하지 않음: IMU 값이 없거나 끊겼습니다\n");
+      imu_lost = true;
+      break;
+    }
+    std::printf("판 기울기 (IMU 영점 대비): pitch %+.2f° roll %+.2f°%s\n", start_tilt_deg[0], start_tilt_deg[1],
+                std::abs(start_tilt_deg[1]) > s.roll_warn_deg ? "  경고: 판 roll이 밀리고 있습니다" : "");
     // 판이 수평(보정 자세)에 있는지 SafetyFilter가 측정 관절로 확인한다
     StartSafety(arm, safety, s.level_rad);
     io::CsvLog cycles, steps;
@@ -594,7 +644,10 @@ int Run(int argc, char** argv) {
       recorder = std::make_shared<vision::FrameRecorder>(s.out_dir + video_name, fps, s.camera.width, s.camera.height, 2);
       camera->SetRecorder(recorder);
     }
-    const EpisodeResult r = RunEpisode(loop, cycles, steps);
+    EpisodeResult r = RunEpisode(loop, cycles, steps);
+    r.start_pitch_deg = start_tilt_deg[0];
+    r.start_roll_deg = start_tilt_deg[1];
+    r.start_ball_m = *start_ball_m;
     results.push_back(r);
     if (recorder) {
       camera->SetRecorder(nullptr);
@@ -642,7 +695,7 @@ int Run(int argc, char** argv) {
   for (int a = 0; a < 2; ++a) arm[a].Read();
   std::printf("마지막 TCP z arm_l %.2f arm_r %.2f\n", arm[0].state.tl_cur_pos[2], arm[1].state.tl_cur_pos[2]);
   std::fflush(stdout);
-  return faulted ? 1 : 0;
+  return faulted || imu_lost ? 1 : 0;
 }
 
 }  // namespace
