@@ -1,0 +1,758 @@
+{
+ "설명": "12.23 평가. none = 감점 없음(ppo-curriculum-dr), ab01 = 감점 0.1(ppo-curriculum-ab01-dr). best 정책, 목록은 시드 0~5 순서.",
+ "new_mazes 설명": "4단계의 새 미로(번호 3,000,000부터) 100개, 랜덤화 켬",
+ "motion 설명": "실제 미로 20회(seed 20000부터). clean = 노이즈·지연 없음, dr = 랜덤화 켬. outside = 행동 평균이 ±1을 벗어난 비율, roll_turns_per_sec = roll 목표의 방향 전환, jitter = 기울기에서 0.55초 이동 평균을 뺀 표준편차",
+ "action_scale_045 설명": "정책 행동에 0.45를 곱해 seed 20000부터 100회, 랜덤화 켬",
+ "none": {
+  "new_mazes": [
+   {
+    "episodes": 100,
+    "success_rate": 0.99,
+    "mean_time_sec": 12.81767676767677,
+    "tilt_change_mean_deg": 0.8480463242646812,
+    "mean_reward": 102.99268350417341,
+    "timeouts": 1,
+    "off_board": 0,
+    "first_entry_success_rate": 0.99,
+    "first_entry_speed_median_mps": 0.1495329067790747,
+    "success_entry_speed_max_mps": 0.24950887938362432
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.99,
+    "mean_time_sec": 12.393434343434341,
+    "tilt_change_mean_deg": 0.8353355919482316,
+    "mean_reward": 103.17525444735624,
+    "timeouts": 1,
+    "off_board": 0,
+    "first_entry_success_rate": 0.99,
+    "first_entry_speed_median_mps": 0.18120342363753666,
+    "success_entry_speed_max_mps": 0.2843887317612651
+   },
+   {
+    "episodes": 100,
+    "success_rate": 1.0,
+    "mean_time_sec": 12.514000000000001,
+    "tilt_change_mean_deg": 0.7123148424295109,
+    "mean_reward": 105.02087638472324,
+    "timeouts": 0,
+    "off_board": 0,
+    "first_entry_success_rate": 1.0,
+    "first_entry_speed_median_mps": 0.1547291197498611,
+    "success_entry_speed_max_mps": 0.2973054018613359
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.98,
+    "mean_time_sec": 11.919387755102042,
+    "tilt_change_mean_deg": 0.8425505737051057,
+    "mean_reward": 102.01889320240946,
+    "timeouts": 2,
+    "off_board": 0,
+    "first_entry_success_rate": 0.98,
+    "first_entry_speed_median_mps": 0.16537547067403696,
+    "success_entry_speed_max_mps": 0.2716745166819164
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.99,
+    "mean_time_sec": 13.287878787878787,
+    "tilt_change_mean_deg": 0.7897899094529754,
+    "mean_reward": 103.06748690292588,
+    "timeouts": 1,
+    "off_board": 0,
+    "first_entry_success_rate": 0.92,
+    "first_entry_speed_median_mps": 0.17387558006020593,
+    "success_entry_speed_max_mps": 0.29692214944256
+   },
+   {
+    "episodes": 100,
+    "success_rate": 1.0,
+    "mean_time_sec": 12.637999999999998,
+    "tilt_change_mean_deg": 0.8039757435857483,
+    "mean_reward": 104.5100595864037,
+    "timeouts": 0,
+    "off_board": 0,
+    "first_entry_success_rate": 0.98,
+    "first_entry_speed_median_mps": 0.17401164720931603,
+    "success_entry_speed_max_mps": 0.27722169249943485
+   }
+  ],
+  "motion": {
+   "clean": [
+    {
+     "success": 1.0,
+     "outside": 0.25365999402449957,
+     "abs_p95": 1.7309036254882812,
+     "abs_max": 3.1573495864868164,
+     "roll_turns_per_sec": 13.464565382667477,
+     "roll_jitter_deg": 0.453736669799058,
+     "pitch_jitter_deg": 0.49892753388995076
+    },
+    {
+     "success": 1.0,
+     "outside": 0.39870474925273997,
+     "abs_p95": 2.65863299369812,
+     "abs_max": 5.378993988037109,
+     "roll_turns_per_sec": 7.679529421073463,
+     "roll_jitter_deg": 0.39701341810548707,
+     "pitch_jitter_deg": 0.43517537882731283
+    },
+    {
+     "success": 1.0,
+     "outside": 0.3539651837524178,
+     "abs_p95": 2.1966288089752197,
+     "abs_max": 5.11303186416626,
+     "roll_turns_per_sec": 9.271458981381844,
+     "roll_jitter_deg": 0.37420795580096056,
+     "pitch_jitter_deg": 0.43930593335569823
+    },
+    {
+     "success": 1.0,
+     "outside": 0.2602954341987466,
+     "abs_p95": 1.8416955471038818,
+     "abs_max": 4.794582366943359,
+     "roll_turns_per_sec": 11.142732970709748,
+     "roll_jitter_deg": 0.41160341832063674,
+     "pitch_jitter_deg": 0.5271339875959342
+    },
+    {
+     "success": 1.0,
+     "outside": 0.39358159249167424,
+     "abs_p95": 3.0821778774261475,
+     "abs_max": 5.491560459136963,
+     "roll_turns_per_sec": 4.523803974374308,
+     "roll_jitter_deg": 0.3801797302320021,
+     "pitch_jitter_deg": 0.5064390728248805
+    },
+    {
+     "success": 1.0,
+     "outside": 0.4715762273901809,
+     "abs_p95": 2.477994680404663,
+     "abs_max": 4.208529472351074,
+     "roll_turns_per_sec": 6.832764948477423,
+     "roll_jitter_deg": 0.4074721107905484,
+     "pitch_jitter_deg": 0.38109727106457464
+    }
+   ],
+   "dr": [
+    {
+     "success": 1.0,
+     "outside": 0.4178072816862852,
+     "abs_p95": 2.6212573051452637,
+     "abs_max": 4.987855434417725,
+     "roll_turns_per_sec": 5.633093246349789,
+     "roll_jitter_deg": 0.919490197495543,
+     "pitch_jitter_deg": 0.8996331003378035
+    },
+    {
+     "success": 1.0,
+     "outside": 0.5279783393501805,
+     "abs_p95": 3.3254714012145996,
+     "abs_max": 7.242345809936523,
+     "roll_turns_per_sec": 4.8186460307230865,
+     "roll_jitter_deg": 0.804881933561937,
+     "pitch_jitter_deg": 0.8099956720558005
+    },
+    {
+     "success": 1.0,
+     "outside": 0.4778081011203677,
+     "abs_p95": 3.2206408977508545,
+     "abs_max": 6.257486343383789,
+     "roll_turns_per_sec": 4.89052009752401,
+     "roll_jitter_deg": 0.6514852709328329,
+     "pitch_jitter_deg": 0.84091683017063
+    },
+    {
+     "success": 1.0,
+     "outside": 0.4426264647042012,
+     "abs_p95": 3.000680923461914,
+     "abs_max": 5.518420696258545,
+     "roll_turns_per_sec": 5.768833044897729,
+     "roll_jitter_deg": 0.8500651130463666,
+     "pitch_jitter_deg": 0.9494579679962601
+    },
+    {
+     "success": 1.0,
+     "outside": 0.5602080758137619,
+     "abs_p95": 4.032401084899902,
+     "abs_max": 6.461963653564453,
+     "roll_turns_per_sec": 3.694381913499092,
+     "roll_jitter_deg": 0.6361258594133106,
+     "pitch_jitter_deg": 0.8643081376709697
+    },
+    {
+     "success": 1.0,
+     "outside": 0.5826612903225806,
+     "abs_p95": 3.4182138442993164,
+     "abs_max": 6.026906490325928,
+     "roll_turns_per_sec": 5.0941280922630545,
+     "roll_jitter_deg": 0.8482905620269126,
+     "pitch_jitter_deg": 0.7395144432590288
+    }
+   ]
+  },
+  "action_scale_045": {
+   "3": [
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 0,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 9.098000000000003,
+     "tilt_change_mean_deg": 0.3261098830413922,
+     "mean_reward": 105.16120229769643,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.16115965603909727,
+     "success_entry_speed_max_mps": 0.20385612129759817
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 1,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.3155,
+     "tilt_change_mean_deg": 0.3131537021007157,
+     "mean_reward": 105.37172931435136,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.2124379319945624,
+     "success_entry_speed_max_mps": 0.23264407949939175
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 2,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 9.0045,
+     "tilt_change_mean_deg": 0.33974150416824744,
+     "mean_reward": 105.17046865066763,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.19664945412713464,
+     "success_entry_speed_max_mps": 0.2251010370163122
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 3,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 9.034999999999998,
+     "tilt_change_mean_deg": 0.3659400553774567,
+     "mean_reward": 105.13466914392653,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.19310594024395236,
+     "success_entry_speed_max_mps": 0.22124178671426575
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 4,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 11.056000000000001,
+     "tilt_change_mean_deg": 0.3700298596347021,
+     "mean_reward": 104.6635974313779,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 0.01,
+     "first_entry_speed_median_mps": 0.3409030427093624,
+     "success_entry_speed_max_mps": 0.2974041588973106
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 5,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.6575,
+     "tilt_change_mean_deg": 0.2978355946739865,
+     "mean_reward": 105.29676119688801,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.19923160447885768,
+     "success_entry_speed_max_mps": 0.2383076923277907
+    }
+   ],
+   "4": [
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 0,
+     "episodes": 100,
+     "success_rate": 0.95,
+     "mean_time_sec": 16.07157894736842,
+     "tilt_change_mean_deg": 0.3580152066635172,
+     "mean_reward": 98.8633670441241,
+     "timeouts": 5,
+     "off_board": 0,
+     "first_entry_success_rate": 0.95,
+     "first_entry_speed_median_mps": 0.15739620738814014,
+     "success_entry_speed_max_mps": 0.27068508721972423
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 1,
+     "episodes": 100,
+     "success_rate": 0.86,
+     "mean_time_sec": 16.578488372093027,
+     "tilt_change_mean_deg": 0.37184462791151796,
+     "mean_reward": 87.49550701559527,
+     "timeouts": 14,
+     "off_board": 0,
+     "first_entry_success_rate": 0.85,
+     "first_entry_speed_median_mps": 0.17430851098376782,
+     "success_entry_speed_max_mps": 0.27926046926560744
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 2,
+     "episodes": 100,
+     "success_rate": 0.91,
+     "mean_time_sec": 16.224725274725277,
+     "tilt_change_mean_deg": 0.35096057320291374,
+     "mean_reward": 93.87594034102689,
+     "timeouts": 9,
+     "off_board": 0,
+     "first_entry_success_rate": 0.9,
+     "first_entry_speed_median_mps": 0.14541386455738017,
+     "success_entry_speed_max_mps": 0.2901787915444384
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 3,
+     "episodes": 100,
+     "success_rate": 0.78,
+     "mean_time_sec": 15.914102564102564,
+     "tilt_change_mean_deg": 0.38921867523716736,
+     "mean_reward": 77.44477971594075,
+     "timeouts": 22,
+     "off_board": 0,
+     "first_entry_success_rate": 0.77,
+     "first_entry_speed_median_mps": 0.160043486261704,
+     "success_entry_speed_max_mps": 0.27544065599228285
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 4,
+     "episodes": 100,
+     "success_rate": 0.91,
+     "mean_time_sec": 14.534615384615385,
+     "tilt_change_mean_deg": 0.38487930946993737,
+     "mean_reward": 94.09778686942875,
+     "timeouts": 9,
+     "off_board": 0,
+     "first_entry_success_rate": 0.86,
+     "first_entry_speed_median_mps": 0.16190394980843217,
+     "success_entry_speed_max_mps": 0.29361017754750585
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 5,
+     "episodes": 100,
+     "success_rate": 0.85,
+     "mean_time_sec": 16.52823529411765,
+     "tilt_change_mean_deg": 0.35578620155525753,
+     "mean_reward": 86.19407526968618,
+     "timeouts": 15,
+     "off_board": 0,
+     "first_entry_success_rate": 0.83,
+     "first_entry_speed_median_mps": 0.16685669482886753,
+     "success_entry_speed_max_mps": 0.27970750112303244
+    }
+   ]
+  }
+ },
+ "ab01": {
+  "new_mazes": [
+   {
+    "episodes": 100,
+    "success_rate": 0.98,
+    "mean_time_sec": 11.378571428571432,
+    "tilt_change_mean_deg": 0.5887162309261366,
+    "mean_reward": 103.17053035341358,
+    "timeouts": 2,
+    "off_board": 0,
+    "first_entry_success_rate": 0.98,
+    "first_entry_speed_median_mps": 0.18155898561712386,
+    "success_entry_speed_max_mps": 0.2806408969010722
+   },
+   {
+    "episodes": 100,
+    "success_rate": 1.0,
+    "mean_time_sec": 11.986,
+    "tilt_change_mean_deg": 0.6780834779661743,
+    "mean_reward": 105.29206230003894,
+    "timeouts": 0,
+    "off_board": 0,
+    "first_entry_success_rate": 1.0,
+    "first_entry_speed_median_mps": 0.18245103481332317,
+    "success_entry_speed_max_mps": 0.2795803393011447
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.97,
+    "mean_time_sec": 11.027835051546392,
+    "tilt_change_mean_deg": 0.6823639021297018,
+    "mean_reward": 101.63678052966327,
+    "timeouts": 3,
+    "off_board": 0,
+    "first_entry_success_rate": 0.93,
+    "first_entry_speed_median_mps": 0.1697644612198091,
+    "success_entry_speed_max_mps": 0.28840593863245756
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.99,
+    "mean_time_sec": 12.544949494949496,
+    "tilt_change_mean_deg": 0.5469583348989591,
+    "mean_reward": 104.29635916608272,
+    "timeouts": 1,
+    "off_board": 0,
+    "first_entry_success_rate": 0.92,
+    "first_entry_speed_median_mps": 0.1745174179067229,
+    "success_entry_speed_max_mps": 0.29971172645466243
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.96,
+    "mean_time_sec": 12.441145833333337,
+    "tilt_change_mean_deg": 0.6291772318259156,
+    "mean_reward": 100.0789054394291,
+    "timeouts": 4,
+    "off_board": 0,
+    "first_entry_success_rate": 0.96,
+    "first_entry_speed_median_mps": 0.15895390013119257,
+    "success_entry_speed_max_mps": 0.2608405917508587
+   },
+   {
+    "episodes": 100,
+    "success_rate": 0.98,
+    "mean_time_sec": 12.243367346938777,
+    "tilt_change_mean_deg": 0.5702932252014221,
+    "mean_reward": 102.97088154033656,
+    "timeouts": 2,
+    "off_board": 0,
+    "first_entry_success_rate": 0.93,
+    "first_entry_speed_median_mps": 0.1782199288360396,
+    "success_entry_speed_max_mps": 0.29535120336342613
+   }
+  ],
+  "motion": {
+   "clean": [
+    {
+     "success": 1.0,
+     "outside": 0.028882877148313175,
+     "abs_p95": 0.8811798095703125,
+     "abs_max": 1.4774558544158936,
+     "roll_turns_per_sec": 3.1622625205476145,
+     "roll_jitter_deg": 0.3961036196092319,
+     "pitch_jitter_deg": 0.32018378372749684
+    },
+    {
+     "success": 1.0,
+     "outside": 0.02736,
+     "abs_p95": 0.848731517791748,
+     "abs_max": 1.8443324565887451,
+     "roll_turns_per_sec": 3.3853365831026183,
+     "roll_jitter_deg": 0.37551959418445735,
+     "pitch_jitter_deg": 0.38994274298899895
+    },
+    {
+     "success": 1.0,
+     "outside": 0.05108108108108108,
+     "abs_p95": 1.0059404373168945,
+     "abs_max": 1.9403890371322632,
+     "roll_turns_per_sec": 3.004119157517779,
+     "roll_jitter_deg": 0.37260578707915737,
+     "pitch_jitter_deg": 0.344478569629015
+    },
+    {
+     "success": 1.0,
+     "outside": 0.0323870765370138,
+     "abs_p95": 0.8838046193122864,
+     "abs_max": 1.7808254957199097,
+     "roll_turns_per_sec": 2.942186035904008,
+     "roll_jitter_deg": 0.33877419456559216,
+     "pitch_jitter_deg": 0.2875936372373169
+    },
+    {
+     "success": 1.0,
+     "outside": 0.026979921918572226,
+     "abs_p95": 0.8268803954124451,
+     "abs_max": 2.0532867908477783,
+     "roll_turns_per_sec": 3.8585146247093705,
+     "roll_jitter_deg": 0.308418332266318,
+     "pitch_jitter_deg": 0.3466357353443281
+    },
+    {
+     "success": 1.0,
+     "outside": 0.06485568760611206,
+     "abs_p95": 1.0659682750701904,
+     "abs_max": 1.5415939092636108,
+     "roll_turns_per_sec": 2.2412448206918123,
+     "roll_jitter_deg": 0.40128734168161395,
+     "pitch_jitter_deg": 0.28817430933333543
+    }
+   ],
+   "dr": [
+    {
+     "success": 1.0,
+     "outside": 0.11973058637083994,
+     "abs_p95": 1.3085752725601196,
+     "abs_max": 2.208064556121826,
+     "roll_turns_per_sec": 4.359224151240786,
+     "roll_jitter_deg": 0.670790814816843,
+     "pitch_jitter_deg": 0.5782881038047442
+    },
+    {
+     "success": 1.0,
+     "outside": 0.15084355828220858,
+     "abs_p95": 1.3762270212173462,
+     "abs_max": 2.563244581222534,
+     "roll_turns_per_sec": 4.668012743455184,
+     "roll_jitter_deg": 0.7512396778644217,
+     "pitch_jitter_deg": 0.7150832041856933
+    },
+    {
+     "success": 1.0,
+     "outside": 0.173053152039555,
+     "abs_p95": 1.3761463165283203,
+     "abs_max": 2.268103837966919,
+     "roll_turns_per_sec": 4.433163080651324,
+     "roll_jitter_deg": 0.6217466013267057,
+     "pitch_jitter_deg": 0.7046508148563274
+    },
+    {
+     "success": 1.0,
+     "outside": 0.09448393077873918,
+     "abs_p95": 1.222225546836853,
+     "abs_max": 2.430903673171997,
+     "roll_turns_per_sec": 4.8621748135836205,
+     "roll_jitter_deg": 0.5656037765680195,
+     "pitch_jitter_deg": 0.5250685949583065
+    },
+    {
+     "success": 1.0,
+     "outside": 0.15109961190168175,
+     "abs_p95": 1.3538827896118164,
+     "abs_max": 2.348437547683716,
+     "roll_turns_per_sec": 5.559112215499718,
+     "roll_jitter_deg": 0.7150877114837159,
+     "pitch_jitter_deg": 0.6578186816269685
+    },
+    {
+     "success": 1.0,
+     "outside": 0.13014566181127296,
+     "abs_p95": 1.242369532585144,
+     "abs_max": 1.922486424446106,
+     "roll_turns_per_sec": 3.227144554171349,
+     "roll_jitter_deg": 0.6089106453465488,
+     "pitch_jitter_deg": 0.4963176986267264
+    }
+   ]
+  },
+  "action_scale_045": {
+   "3": [
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 0,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.7125,
+     "tilt_change_mean_deg": 0.2572532761091915,
+     "mean_reward": 105.35713688781681,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.26997556214635854,
+     "success_entry_speed_max_mps": 0.2924979671491177
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 1,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.500499999999999,
+     "tilt_change_mean_deg": 0.2886156709827212,
+     "mean_reward": 105.36395614930727,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.2367149513614502,
+     "success_entry_speed_max_mps": 0.2588161468715158
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 2,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 10.392999999999999,
+     "tilt_change_mean_deg": 0.32221779533115624,
+     "mean_reward": 104.9042099979517,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 0.08,
+     "first_entry_speed_median_mps": 0.3206134698574684,
+     "success_entry_speed_max_mps": 0.2992134300281309
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 3,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.8295,
+     "tilt_change_mean_deg": 0.2615507046443395,
+     "mean_reward": 105.32558929189172,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 0.99,
+     "first_entry_speed_median_mps": 0.25419584248043914,
+     "success_entry_speed_max_mps": 0.2927277473549006
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 4,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 10.209000000000001,
+     "tilt_change_mean_deg": 0.27946947635663416,
+     "mean_reward": 104.99218054401048,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.19457830974818444,
+     "success_entry_speed_max_mps": 0.2197958879758674
+    },
+    {
+     "stage": 3,
+     "scale": 0.45,
+     "seed": 5,
+     "episodes": 100,
+     "success_rate": 1.0,
+     "mean_time_sec": 8.717,
+     "tilt_change_mean_deg": 0.24220155460287487,
+     "mean_reward": 105.37720147915104,
+     "timeouts": 0,
+     "off_board": 0,
+     "first_entry_success_rate": 1.0,
+     "first_entry_speed_median_mps": 0.23965280337390196,
+     "success_entry_speed_max_mps": 0.27732073118019435
+    }
+   ],
+   "4": [
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 0,
+     "episodes": 100,
+     "success_rate": 0.84,
+     "mean_time_sec": 16.06964285714286,
+     "tilt_change_mean_deg": 0.2896458411562599,
+     "mean_reward": 85.16684674119838,
+     "timeouts": 16,
+     "off_board": 0,
+     "first_entry_success_rate": 0.84,
+     "first_entry_speed_median_mps": 0.16929158546533926,
+     "success_entry_speed_max_mps": 0.2919239677161095
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 1,
+     "episodes": 100,
+     "success_rate": 0.73,
+     "mean_time_sec": 18.29794520547945,
+     "tilt_change_mean_deg": 0.33874244812548554,
+     "mean_reward": 71.02799978241944,
+     "timeouts": 27,
+     "off_board": 0,
+     "first_entry_success_rate": 0.73,
+     "first_entry_speed_median_mps": 0.17609178466600509,
+     "success_entry_speed_max_mps": 0.2767101456510117
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 2,
+     "episodes": 100,
+     "success_rate": 0.88,
+     "mean_time_sec": 14.414204545454544,
+     "tilt_change_mean_deg": 0.33328210173117084,
+     "mean_reward": 90.36505551299214,
+     "timeouts": 12,
+     "off_board": 0,
+     "first_entry_success_rate": 0.86,
+     "first_entry_speed_median_mps": 0.1649370147936885,
+     "success_entry_speed_max_mps": 0.27794275442815397
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 3,
+     "episodes": 100,
+     "success_rate": 0.75,
+     "mean_time_sec": 19.583333333333332,
+     "tilt_change_mean_deg": 0.29155046159147074,
+     "mean_reward": 73.43591543145783,
+     "timeouts": 25,
+     "off_board": 0,
+     "first_entry_success_rate": 0.73,
+     "first_entry_speed_median_mps": 0.16685375039049427,
+     "success_entry_speed_max_mps": 0.29188193510136
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 4,
+     "episodes": 100,
+     "success_rate": 0.77,
+     "mean_time_sec": 18.35844155844156,
+     "tilt_change_mean_deg": 0.31265942703887695,
+     "mean_reward": 76.02741819371415,
+     "timeouts": 23,
+     "off_board": 0,
+     "first_entry_success_rate": 0.77,
+     "first_entry_speed_median_mps": 0.1481770412299471,
+     "success_entry_speed_max_mps": 0.2647832372407841
+    },
+    {
+     "stage": 4,
+     "scale": 0.45,
+     "seed": 5,
+     "episodes": 100,
+     "success_rate": 0.7,
+     "mean_time_sec": 18.22071428571429,
+     "tilt_change_mean_deg": 0.28093656481395235,
+     "mean_reward": 67.37761292635132,
+     "timeouts": 30,
+     "off_board": 0,
+     "first_entry_success_rate": 0.69,
+     "first_entry_speed_median_mps": 0.15949048630186125,
+     "success_entry_speed_max_mps": 0.29460291225235297
+    }
+   ]
+  }
+ }
+}
