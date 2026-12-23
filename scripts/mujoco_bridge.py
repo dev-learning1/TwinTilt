@@ -1,7 +1,10 @@
 """학습한 정책으로 MuJoCo를 실시간 실행하고, 영상과 상태를 HTTP로 보낸다 (대시보드 라이브 트윈).
 
     python scripts/mujoco_bridge.py                 # http://127.0.0.1:8765
-    python scripts/mujoco_bridge.py --checkpoint runs/mappo/env-v1/<실행>/checkpoints/best.pt
+    python scripts/mujoco_bridge.py --checkpoint runs/ppo/env-v3/<실행>/checkpoints/best.zip
+
+정책은 PPO(.zip)와 MAPPO(.pt)를 모두 읽는다. 고르는 순서: --checkpoint, 환경 변수 TWINTILT_POLICY,
+runs/에서 단계가 가장 높고 가장 최근인 best. 대시보드가 띄울 때는 환경 변수로 고른다.
 
 - /view.mjpg  FR5 두 팔과 판 (시점은 /camera?tilt=&spin=&zoom=)
 - /top.mjpg   판을 위에서 본 화면
@@ -30,7 +33,7 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 import numpy as np
 
 from twintilt.envs.env_multi import AGENTS
-from twintilt.rl.mappo.playback import PolicyEpisodes, find_checkpoint
+from twintilt.rl.playback import PolicyEpisodes, find_checkpoint
 from twintilt.sim.fr5_mirror import DualArmMirror
 from twintilt.sim.fr5_render import MirrorRenderer
 from twintilt.sim.maze_model import REPO_ROOT, ball_pos_board_m
@@ -196,7 +199,10 @@ def _exit_when_stdin_closes() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--checkpoint", type=Path, help="기본: 가장 높은 단계의 새 best.pt"
+        "--checkpoint",
+        type=Path,
+        default=os.environ.get("TWINTILT_POLICY") or None,
+        help="정책 파일(.zip, .pt). 기본: TWINTILT_POLICY, 없으면 가장 높은 단계의 새 best",
     )
     parser.add_argument("--port", type=int, default=8765, help="0이면 빈 포트")
     parser.add_argument(
@@ -205,9 +211,9 @@ def main() -> None:
     args = parser.parse_args()
     try:
         checkpoint = args.checkpoint or find_checkpoint(REPO_ROOT / "runs")
-    except FileNotFoundError as error:
+        episodes = PolicyEpisodes(checkpoint)
+    except (FileNotFoundError, ValueError) as error:
         raise SystemExit(str(error)) from error
-    episodes = PolicyEpisodes(checkpoint)
     frames = Frames()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(frames))
     server.daemon_threads = True

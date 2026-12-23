@@ -8,9 +8,17 @@ FR5 양팔 미로판의 상태를 보여 주는 **읽기 전용** 화면이다. 
 ## 라이브 화면 (MuJoCo 연동)
 
 `npm run dev` 상태에서 라이브 화면을 열면 `scripts/mujoco_bridge.py`가 자동으로 뜬다
-(`server/mujocoApi.js`). `runs/mappo`에서 커리큘럼 단계가 가장 높은 새 `best.pt`가 학습 환경에서
-미로를 풀고, FR5 두 팔 모델이 그 판 자세를 IK로 따라간다. 팔의 움직임은 표시용이며 물리 계산이 아니다.
+(`server/mujocoApi.js`). `runs/`에서 지금 `ENV_VERSION`으로 학습한 정책 중 커리큘럼 단계가 가장 높고
+가장 최근인 best(PPO `best.zip`, MAPPO `best.pt`)가 학습 환경에서 실제 미로(3단계)를 풀고,
+FR5 두 팔 모델이 그 판 자세를 IK로 따라간다. 1·2단계만 학습한 정책은 그 단계의 미로를 푼다.
+팔의 움직임은 표시용이며 물리 계산이 아니다.
 EGL 오프스크린 렌더링이 필요하다. 보는 화면이 없으면 시뮬레이션을 멈춘다.
+
+보고 싶은 정책을 고르려면 실행할 때 파일을 준다. 학습 중인 실행의 정책이 골라지는 것을 피할 때도 쓴다.
+
+```bash
+TWINTILT_POLICY=$PWD/../runs/ppo/env-v3/<실행>/checkpoints/best.zip npm run dev
+```
 
 `?source=mock`은 MuJoCo 없이 모의 데이터로 그리는 이전 화면이다
 (`?mode=shadow`, `?conn=disconnected`는 모의 화면에서만 동작한다).
@@ -33,7 +41,7 @@ python scripts/sync_dashboard_history.py
 
 ```bash
 cd dashboard
-npm install
+npm ci            # package-lock.json에 적힌 버전 그대로 설치
 npm run dev       # http://127.0.0.1:8080/ (라이브), /history.html (학습 기록)
 npm test          # 계산·페이지 시험
 npm run build     # 타입 검사 후 dist/ 생성
