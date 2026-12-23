@@ -82,10 +82,22 @@ class MultiAgentPolicy(nn.Module):
         self, obs: torch.Tensor, actions: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """obs (B, 에이전트, 11), actions (B, 에이전트, 2) → log_prob, 엔트로피 (B, 에이전트)."""
+        log_probs, entropy, _ = self.evaluate_actions_with_mean(obs, actions)
+        return log_probs, entropy
+
+    def evaluate_actions_with_mean(
+        self, obs: torch.Tensor, actions: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """evaluate_actions에 행동 평균 (B, 에이전트, 2)을 더해 돌려준다."""
         dists = self.distributions(obs)
         log_probs = [d.log_prob(actions[:, i]).sum(-1) for i, d in enumerate(dists)]
         entropy = [d.entropy().sum(-1) for d in dists]
-        return torch.stack(log_probs, dim=1), torch.stack(entropy, dim=1)
+        mean = [d.mean for d in dists]
+        return (
+            torch.stack(log_probs, dim=1),
+            torch.stack(entropy, dim=1),
+            torch.stack(mean, dim=1),
+        )
 
     @torch.no_grad()
     def act(

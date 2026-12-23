@@ -230,7 +230,7 @@ class MappoTrainer:
                 advantages = (advantages - advantages.mean()) / (
                     advantages.std() + 1e-8
                 )
-                log_probs, entropy = self.policy.evaluate_actions(
+                log_probs, entropy, mean = self.policy.evaluate_actions_with_mean(
                     batch["obs"], batch["actions"]
                 )
                 ratio = torch.exp(log_probs - batch["log_probs"])
@@ -252,6 +252,10 @@ class MappoTrainer:
                     + config.vf_coef * value_loss
                     - config.ent_coef * entropy_mean
                 )
+                if config.action_bound_coef > 0:
+                    # 평균이 [-1, 1] 밖으로 나간 만큼만 감점한다 (안쪽은 0)
+                    excess = (mean.abs() - 1.0).clamp(min=0.0)
+                    loss = loss + config.action_bound_coef * (excess**2).mean()
                 self.optimizer.zero_grad()
                 loss.backward()
                 # actor와 critic은 따로 자른다. critic 기울기가 커도 actor 갱신이 줄지 않게

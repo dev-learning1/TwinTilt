@@ -481,3 +481,27 @@ def test_lr_decays_linearly_and_default_keeps_lr(tmp_path):
     assert trainer.optimizer.param_groups[0]["lr"] == pytest.approx(config.lr * 0.55)
     with pytest.raises(ValueError):
         MappoConfig.from_dict({**MappoConfig().to_dict(), "lr_final_fraction": 1.5})
+
+
+def _mean_excess_after_updates(tmp_path, name, coef):
+    config = dataclasses.replace(SMALL, action_bound_coef=coef)
+    trainer = make_trainer(tmp_path, name, config=config)
+    trainer.collect()
+    for actor in trainer.policy.actors:  # 평균을 ±1 밖(약 3)으로 밀어 둔다
+        actor.mean_net[-1].bias.data.fill_(3.0)
+    for _ in range(3):
+        trainer.update()
+    obs = random_obs(32)
+    mean = trainer.policy.evaluate_actions_with_mean(obs, torch.zeros(32, 2, 2))[2]
+    return (mean.abs() - 1.0).clamp(min=0.0).mean().item()
+
+
+def test_action_bound_penalty_pulls_means_inside_and_default_is_point_one(tmp_path):
+    assert MappoConfig().action_bound_coef == 0.1
+    assert dataclasses.replace(MappoConfig(), action_bound_coef=0.0).action_bound_coef == 0.0
+    with pytest.raises(ValueError):
+        MappoConfig.from_dict({**MappoConfig().to_dict(), "action_bound_coef": -1.0})
+    free = _mean_excess_after_updates(tmp_path, "free", 0.0)
+    bound = _mean_excess_after_updates(tmp_path, "bound", 10.0)
+    assert free > 1.5  # 감점이 없으면 거의 그대로 밖에 있다
+    assert bound < free  # Adam은 걸음 크기가 작아 방향만 본다
