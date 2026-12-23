@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CallbackList
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
@@ -28,6 +27,7 @@ from twintilt.envs.env_single import MazeTiltSingleEnv
 from twintilt.rl.curriculum import LEVEL_KEY, CurriculumScheduler, episode_result
 from twintilt.rl.logger import RunLogger, RunLoggerCallback, Tags
 from twintilt.rl.mappo.evaluate import EvalResult
+from twintilt.rl.ppo.bounded_ppo import BoundedPPO
 from twintilt.rl.ppo.config import PpoConfig
 from twintilt.rl.ppo.evaluate import evaluate
 
@@ -98,7 +98,7 @@ class PpoTrainer:
         self.prior_eval_envs = {
             stage: make() for stage, make in (prior_eval_env_fns or {}).items()
         }
-        self.model = PPO(
+        self.model = BoundedPPO(
             "MlpPolicy",
             self.vec_env,
             learning_rate=config.lr,
@@ -109,6 +109,7 @@ class PpoTrainer:
             gae_lambda=config.gae_lambda,
             clip_range=config.clip_range,
             ent_coef=config.ent_coef,
+            action_bound_coef=config.action_bound_coef,
             vf_coef=config.vf_coef,
             max_grad_norm=config.max_grad_norm,
             policy_kwargs={
@@ -308,7 +309,7 @@ class PpoTrainer:
         )
         if different:
             raise ValueError(f"체크포인트와 학습 설정이 다릅니다: {different}")
-        self.model = PPO.load(path, env=self.vec_env, device=self.device)
+        self.model = BoundedPPO.load(path, env=self.vec_env, device=self.device)
         self.best = None if meta["best"] is None else EvalResult(**meta["best"])
         if self.curriculum is not None:
             if meta.get("curriculum") is None:
