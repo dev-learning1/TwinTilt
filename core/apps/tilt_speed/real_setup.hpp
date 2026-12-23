@@ -200,7 +200,7 @@ inline void LogBall(io::CsvLog& log, const vision::BallSample& ball, double now)
   log.Add("ball_since_meas", e ? e->since_measurement_sec : kNan);
 }
 
-// 두 팔의 관절 토크 열. 컨트롤러가 주는 값을 그대로 적는다. 한계를 정하려고 재는 기록이며 정지에는 쓰지 않는다.
+// 두 팔의 관절 토크 열. 컨트롤러가 주는 값을 그대로 적는다. run_real은 두 값의 차이가 한계를 넘으면 멈춘다 (real/torque_guard.hpp).
 //   tau*     현재 토크 (SDK jt_cur_tor)
 //   tauCmd*  명령 토크 (SDK jt_tgt_tor)
 // SDK 주석은 N·m이지만 팔 무게를 버티는 J2가 약 0.2라 관절 토크로는 너무 작다 (12.23 실물). 감속기 앞 모터 토크로 보이나 확인하지 않았다.
