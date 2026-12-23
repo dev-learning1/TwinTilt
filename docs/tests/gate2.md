@@ -1,7 +1,7 @@
 # 관문 2: 실제 미로에서 시뮬레이션 성공률 90%
 
 > 2026.12.22 초안. **시뮬레이션 결과다.** `ENV_VERSION 2`, 도메인 랜덤화를 켠 조건으로 판정한다.
-> PPO(A) 결과만 채웠다. MAPPO(B) 결과와 6절 합의 항목이 남아 있어 아직 최종 판정이 아니다.
+> PPO(A)와 MAPPO(B) 결과를 채웠다. 6절 합의 항목이 남아 있어 아직 최종 판정이 아니다.
 
 ## 1. 기준
 
@@ -23,7 +23,8 @@
 | 랜덤화 범위 | `configs/randomize.yaml`. 판 응답 지연(0~100 ms)과 최대 속도(15~20°/s)는 실측 전 **임시값**이다 |
 | 평가 | `scripts/evaluate.py`, 결정적 행동, seed 20000, 100회. PPO와 MAPPO는 같은 출발 위치로 평가된다 |
 | PPO 실행 | `ppo/env-v2/ppo-curriculum-dr_s0~2` (A의 PC, 학습 커밋 964f0dc, 평가 커밋 dad2cb4) |
-| MAPPO 실행 | (B 작성) |
+| MAPPO 학습 | 300만 스텝, 시드 0·1·2, `ent_coef` 0.0, 학습 중 평가 20회 |
+| MAPPO 실행 | `mappo/env-v2/mappo-curriculum-dr_s0~2` (B의 PC, 학습 커밋 964f0dc(커밋 전 변경 있음으로 기록), 평가 커밋 2584cfb) |
 
 PPO의 3단계 켠 조건 평가는 12.22에 커밋 4c50187에서 다시 돌려, 모든 요약 지표가 12.15 기록과 같은 것을 확인했다.
 
@@ -71,15 +72,48 @@ PPO의 3단계 켠 조건 평가는 12.22에 커밋 4c50187에서 다시 돌려,
 
 ## 4. MAPPO 결과
 
-(B 작성: 3단계 랜덤화 켬·끔, 시드 0·1·2, 평가 원본 `data/gate2_mappo.json`)
+### 4.1 판정: 3단계, 랜덤화 켬
+
+| 시드 | 성공률 | 평균 도달 시간 | 첫 진입에 성공 | 첫 진입 속도 (중앙값) | 기울기 변화 | 시간 초과 |
+|---|---|---|---|---|---|---|
+| 0 | 100% | 7.41 s | 89% | 0.24 m/s | 0.68°/스텝 | 0 |
+| 1 | 100% | 7.68 s | 63% | 0.28 m/s | 0.70°/스텝 | 0 |
+| 2 | 100% | 8.35 s | 100% | 0.23 m/s | 0.34°/스텝 | 0 |
+| 평균 | **100%** | 7.81 s | 84% | 0.25 m/s | 0.57°/스텝 | 0 |
+
+- 300회 모두 성공했다. 시간 초과, 판 밖 이탈은 없다
+- 성공한 진입 속도의 최댓값은 0.299 m/s로 상한(0.3) 이하다
+
+### 4.2 함께 기록: 3단계, 랜덤화 끔
+
+| 시드 | 성공률 | 평균 도달 시간 | 첫 진입에 성공 | 기울기 변화 |
+|---|---|---|---|---|
+| 0 | 100% | 6.56 s | 100% | 0.54°/스텝 |
+| 1 | 100% | 6.59 s | 100% | 0.59°/스텝 |
+| 2 | 100% | 8.19 s | 100% | 0.24°/스텝 |
+| 평균 | **100%** | 7.11 s | 100% | 0.46°/스텝 |
+
+**MAPPO는 관문 2 기준을 넘었다.**
+
+### 4.3 다른 단계 (판정 대상 아님)
+
+같은 정책의 성공률이다. 괄호는 시드 0, 1, 2.
+
+| 평가 조건 | 1 벽 없는 판 | 2 L자 | 3 실제 미로 | 4 안 본 무작위 미로 |
+|---|---|---|---|---|
+| 랜덤화 켬 | 100% | **77.0%** (97, 34, 100) | 100% | **78.3%** (77, 62, 96) |
+| 랜덤화 끔 | 95.0% (100, 100, 85) | 100% | 100% | 85.0% (92, 64, 99) |
+
+- 시드 1은 L자에서 랜덤화를 켜면 34%만 성공한다 (66회 시간 초과). 끈 조건에서는 100회 모두 성공한다
+- 4단계는 시드 사이 차이가 크다. 이후 학습 설정을 바꾼 실험은 [`E-02`](../experiments/E-02_domain_randomization.md) 9절에 따로 적었고, 이 판정에는 쓰지 않는다
 
 ## 5. 결과를 볼 때 주의할 점
 
 - 시뮬레이션 성공률이다. 실물 성공률은 관문 3(12.27, 100회)에서 판정한다. 참고로 12.21 실물 시험은 공을 입구 통로 가운데에 놓았을 때 10회 중 10회 성공했다
 - **v2의 벽 반발과 바닥 마찰은 실물과 다르다.** 12.22 실측에서 0.25~0.35 m/s로 내벽에 부딪친 공은 실물에서 13.2 mm, v2에서 2.7 mm 되튀었다. 이 관문은 v2에서 판정하고, 실측값은 v3로 반영한다 (6절)
 - 랜덤화의 판 응답 범위는 임시값이다. 실측 뒤 범위를 고치면 다시 평가한다
-- PPO와 MAPPO의 학습 설정이 다르다 (`ent_coef` 0.0과 0.005, best 선택용 평가 20회와 50회). 이 문서의 수치로 두 방식의 우열을 말하지 않는다. 비교 분석(12.29)은 설정을 맞춰 다시 학습한 결과로 한다
-- PPO 기본 설정은 12.22에 MAPPO와 같게 바뀌었다 (`ent_coef` 0.005, 평가 50회, 같은 best 선택 규칙). 이 문서의 PPO 수치는 바꾸기 전 설정으로 학습한 결과다
+- 이 문서의 PPO와 MAPPO는 `ent_coef` 0.0, 학습 중 평가 20회로 설정이 같다. 다만 v2에서 시드 3개로 잰 값이라 두 방식의 우열은 여기서 판단하지 않는다. 비교 분석(12.29)은 v3에서 다시 학습한 결과로 한다
+- PPO 기본 설정은 12.22에 MAPPO와 같게 바뀌었다 (`ent_coef` 0.005, 평가 50회, 같은 best 선택 규칙). 이 문서의 PPO·MAPPO 수치는 모두 바꾸기 전 설정으로 학습한 결과다
 
 ## 6. 관문 2에서 정할 것 (A안, B 확인 필요)
 
@@ -96,7 +130,7 @@ v3는 태그 `v0.2.0`을 붙인 뒤 `dev`에 넣는다. v3 코드에서는 `eval
 ## 7. 판정
 
 - [x] PPO: 100% (3단계, 랜덤화 켬, 시드 3개 × 100회)
-- [ ] MAPPO: (B 작성)
+- [x] MAPPO: 100% (3단계, 랜덤화 켬, 시드 3개 × 100회)
 - [ ] 6절 항목 합의 (A·B), `docs/obs_spec.md`에 반영
 - [ ] `dev` → `main` PR, 태그 `v0.2.0`
 
@@ -106,7 +140,11 @@ v3는 태그 `v0.2.0`을 붙인 뒤 `dev`에 넣는다. v3 코드에서는 `eval
 python scripts/train_ppo.py --curriculum --seed 0 --exp-id ppo-curriculum-dr --total-steps 3000000 --randomize   # 시드 0, 1, 2
 python scripts/evaluate.py --exp ppo-curriculum-dr --out docs/tests/data/gate2_ppo.json                          # 랜덤화 켬 (학습 조건)
 python scripts/evaluate.py --exp ppo-curriculum-dr --no-randomize --out docs/tests/data/gate2_ppo_dr_off.json    # 랜덤화 끔
-python scripts/plot_gate2.py
+python scripts/evaluate.py --exp mappo-curriculum-dr --out docs/tests/data/gate2_mappo.json                          # MAPPO 랜덤화 켬
+python scripts/evaluate.py --exp mappo-curriculum-dr --no-randomize --out docs/tests/data/gate2_mappo_dr_off.json    # MAPPO 랜덤화 끔
+python scripts/plot_gate2.py                                                                                        # PPO 그림
 ```
 
 평가 원본(에피소드별 기록 포함): [`data/gate2_ppo.json`](./data/gate2_ppo.json), [`data/gate2_ppo_dr_off.json`](./data/gate2_ppo_dr_off.json)
+
+MAPPO 평가 원본: [`data/gate2_mappo.json`](./data/gate2_mappo.json), [`data/gate2_mappo_dr_off.json`](./data/gate2_mappo_dr_off.json)
