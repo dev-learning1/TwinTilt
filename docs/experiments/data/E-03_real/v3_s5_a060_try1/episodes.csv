@@ -1,0 +1,2 @@
+episode,outcome,success,duration_sec,steps,late,limited,min_exit_dist_mm,last_meas_x_mm,last_meas_y_mm,action_scale,why
+1,success,1,10.704,214,0,317,3.2,-115.2,-115.0,0.60,""
