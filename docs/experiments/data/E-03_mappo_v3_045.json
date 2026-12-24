@@ -1,0 +1,134 @@
+{
+ "설명": "MAPPO v3(감점 0.1) ONNX 정책에 행동 크기 0.45를 곱해 평가. seed 20000, 시드마다 100회, 랜덤화 켬. 목록은 시드 0~5 순서",
+ "scale": 0.45,
+ "stages": {
+  "1": [
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 3.489,
+    "tilt_change_mean_deg": 0.269606212303494
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 2.1799999999999997,
+    "tilt_change_mean_deg": 0.14742318766330947
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 2.5650000000000004,
+    "tilt_change_mean_deg": 0.12959045325716764
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 2.0065,
+    "tilt_change_mean_deg": 0.1660245502606809
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 2.3375,
+    "tilt_change_mean_deg": 0.2203589642857823
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 1.758,
+    "tilt_change_mean_deg": 0.2318335872408013
+   }
+  ],
+  "2": [
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 5.6785000000000005,
+    "tilt_change_mean_deg": 0.2609200035717565
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 5.427999999999998,
+    "tilt_change_mean_deg": 0.2423151617071362
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 5.8125,
+    "tilt_change_mean_deg": 0.24731809488518738
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 4.2655,
+    "tilt_change_mean_deg": 0.21964214888586614
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 5.5795,
+    "tilt_change_mean_deg": 0.281819370249358
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 5.564500000000001,
+    "tilt_change_mean_deg": 0.2838208158431239
+   }
+  ],
+  "3": [
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 8.519,
+    "tilt_change_mean_deg": 0.2435016219154784
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 9.325000000000001,
+    "tilt_change_mean_deg": 0.23145690111468628
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 9.354500000000002,
+    "tilt_change_mean_deg": 0.1939075052418444
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 9.253,
+    "tilt_change_mean_deg": 0.21819138030562388
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 8.5715,
+    "tilt_change_mean_deg": 0.22290480228586826
+   },
+   {
+    "success_rate": 1.0,
+    "mean_time_sec": 8.925500000000001,
+    "tilt_change_mean_deg": 0.2365339969494349
+   }
+  ],
+  "4": [
+   {
+    "success_rate": 0.7,
+    "mean_time_sec": 16.83857142857143,
+    "tilt_change_mean_deg": 0.2876782439317584
+   },
+   {
+    "success_rate": 0.79,
+    "mean_time_sec": 17.33417721518987,
+    "tilt_change_mean_deg": 0.273364904364206
+   },
+   {
+    "success_rate": 0.77,
+    "mean_time_sec": 19.036363636363635,
+    "tilt_change_mean_deg": 0.25037688601884045
+   },
+   {
+    "success_rate": 0.9,
+    "mean_time_sec": 16.799444444444447,
+    "tilt_change_mean_deg": 0.24866148206600425
+   },
+   {
+    "success_rate": 0.84,
+    "mean_time_sec": 17.02916666666667,
+    "tilt_change_mean_deg": 0.26170591916710956
+   },
+   {
+    "success_rate": 0.71,
+    "mean_time_sec": 16.906338028169017,
+    "tilt_change_mean_deg": 0.2770918044053784
+   }
+  ]
+ }
+}
