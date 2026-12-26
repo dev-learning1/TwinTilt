@@ -6,6 +6,7 @@ import csv
 import os
 import struct
 
+import mujoco
 import numpy as np
 import pytest
 import twintilt_core
@@ -157,5 +158,51 @@ def test_real_mirror_puts_both_hands_on_the_board():
     for arm, side in (("arm_l", "l"), ("arm_r", "r")):
         grasp = mirror.data.site(f"{arm}_grasp").xpos
         gap = grasp - mirror.data.site(f"grip_{side}").xpos
-        # 그리퍼 모델이 실물 TCP(150 mm)보다 13 mm 짧다
-        np.testing.assert_allclose(gap, (0, 0, 0.013), atol=0.004)
+        # 모델의 손끝(137 mm)은 손잡이 중심보다 5 mm 아래
+        np.testing.assert_allclose(gap, (0, 0, -0.005), atol=0.004)
+
+
+def test_gripper_holds_the_handle_like_the_real_one():
+    """몸체 아랫면이 손잡이 윗면보다 5 mm 위에 있고, 손가락은 손잡이 옆면까지 내려온다 (12.26 실측)."""
+    maze = load_maze(REAL_MAZE)
+    mirror = RealArmMirror(maze)
+    mirror.update(np.radians(REAL_LEVEL_JOINTS_DEG), np.zeros(2), (0, 0, 0.02))
+    gaps = []
+    for arm, side in (("arm_l", "l"), ("arm_r", "r")):
+        handle = mirror.data.geom(f"handle_{side}").xpos[2]
+        top = handle + mirror.model.geom(f"handle_{side}").size[2]
+        bottom = handle - mirror.model.geom(f"handle_{side}").size[2]
+        body = mirror.data.geom(f"{arm}_g_plate").xpos[2]
+        gaps.append(body - mirror.model.geom(f"{arm}_g_plate").size[2] - top)
+        for finger in ("lf", "rf"):
+            center = mirror.data.geom(f"{arm}_{finger}").xpos[2]
+            half = mirror.model.geom(f"{arm}_{finger}").size[2]
+            assert center - half < bottom and center + half > bottom + 0.005
+    assert np.mean(gaps) == pytest.approx(0.005, abs=0.001)
+
+
+def test_silver_block_is_split_from_the_gripper_body():
+    """은색 블록은 원래 메시에서 나눈 것이라 그리퍼의 아래쪽 22.5 mm에 그대로 있다."""
+    model = RealArmMirror(load_maze(REAL_MAZE)).model
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    for arm in ("arm_l", "arm_r"):
+        gripper = data.body(f"{arm}_gripper")
+        ranges = {}
+        for name in ("mesh", "block"):
+            geom = model.geom(f"{arm}_g_{name}")
+            mesh = model.mesh(geom.dataid[0])
+            start = mesh.vertadr[0]
+            vertices = model.mesh_vert[start : start + mesh.vertnum[0]]
+            placed = data.geom(geom.id)
+            world = vertices @ placed.xmat.reshape(3, 3).T + placed.xpos
+            local = (world - gripper.xpos) @ gripper.xmat.reshape(3, 3)
+            ranges[name] = (local.min(axis=0), local.max(axis=0))
+        low, high = ranges["block"]
+        np.testing.assert_allclose(low, (-0.0369, -0.0145, 0.0995), atol=3e-4)
+        np.testing.assert_allclose(high, (0.0369, 0.0145, 0.122), atol=3e-4)
+        # 모터(+x)가 있는 쪽은 회전이 그대로다
+        assert ranges["mesh"][1][0] == pytest.approx(0.0425, abs=3e-4)
+        assert not np.allclose(
+            model.geom(f"{arm}_g_block").rgba, model.geom(f"{arm}_g_mesh").rgba
+        )

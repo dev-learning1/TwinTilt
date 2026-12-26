@@ -23,6 +23,8 @@ EXIT = _rgb("9aa24c")  # --accent를 조금 어둡게
 ARM = _rgb("b3aa95")
 FINGER = _rgb("8c8370")  # --stone
 GRIPPER = _rgb("2e2b24")  # --line
+FINGERTIP = _rgb("5a554a")  # 실물은 검은색이지만 배경과 구분되게 밝게
+GRIPPER_BLOCK = _rgb("b4aea2")  # 실물의 은색 금속
 
 GRID_CELL_M = 0.12
 
@@ -67,6 +69,10 @@ def _part_color(model: mujoco.MjModel, geom_id: int) -> list[float] | None:
     geom = model.geom(geom_id)
     name = geom.name
     body = model.body(model.geom_bodyid[geom_id]).name
+    if name.endswith("_g_block"):
+        return GRIPPER_BLOCK
+    if name.endswith(("_lf", "_rf")):
+        return FINGERTIP
     if body.startswith("arm_"):
         brightness = float(geom.rgba[:3].mean())
         if brightness > 0.8:
