@@ -1,4 +1,4 @@
-"""화면용 두 팔 모델의 색·조명. 대시보드 테마(dashboard/styles/base.css)의 어두운 색에 맞춘다.
+"""화면용 두 팔 모델의 색·조명. 대시보드 테마(dashboard/styles/base.css)에 맞추되, 배경은 부품이 잘 보이는 색을 쓴다.
 
 화면용 모델(fr5_mirror.py)에만 쓴다. 학습 환경의 모델은 바꾸지 않는다.
 """
@@ -12,18 +12,18 @@ def _rgb(code: str) -> list[float]:
     return [int(code[i : i + 2], 16) / 255 for i in (0, 2, 4)]
 
 
-BACKGROUND = _rgb("24221d")  # dashboard/styles/live.css의 .viewport.mujoco와 같게
-GROUND = _rgb("2a2822")
-GRID_LINE = _rgb("45423a")
+# 밝은 팔·판과 검은 그리퍼가 모두 구분되도록 배경과 바닥은 중간 밝기의 청회색으로 둔다
+BACKGROUND = _rgb("5b7080")  # dashboard/styles/live.css의 .viewport.mujoco와 같게
+GROUND = _rgb("667982")
+GRID_LINE = _rgb("83969f")
 BOARD = _rgb("3a362f")
 WALL = _rgb("8c8370")  # --stone
 HANDLE = _rgb("6e6757")  # --stone-dark
-BALL = _rgb("ece6d8")  # --ink
+BALL = _rgb("d77d48")  # 실물 주황 탁구공. 12.20 D435 사진에서 잰 색
 EXIT = _rgb("9aa24c")  # --accent를 조금 어둡게
 ARM = _rgb("b3aa95")
 FINGER = _rgb("8c8370")  # --stone
 GRIPPER = _rgb("2e2b24")  # --line
-FINGERTIP = _rgb("5a554a")  # 실물은 검은색이지만 배경과 구분되게 밝게
 GRIPPER_BLOCK = _rgb("b4aea2")  # 실물의 은색 금속
 
 GRID_CELL_M = 0.12
@@ -71,8 +71,6 @@ def _part_color(model: mujoco.MjModel, geom_id: int) -> list[float] | None:
     body = model.body(model.geom_bodyid[geom_id]).name
     if name.endswith("_g_block"):
         return GRIPPER_BLOCK
-    if name.endswith(("_lf", "_rf")):
-        return FINGERTIP
     if body.startswith("arm_"):
         brightness = float(geom.rgba[:3].mean())
         if brightness > 0.8:
