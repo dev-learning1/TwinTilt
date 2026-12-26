@@ -12,7 +12,7 @@
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z다 (--poses로 다른 파일, --seat-z-l/--seat-z-r로 값을 직접 준다).
 //   plate_ctl session                     # 연결을 유지한 채 표준 입력에서 명령을 한 줄씩 받는다: status, grip, move, release, quit
 //                                         # 명령 사이에도 라이브 트윈 신호가 끊기지 않는다 (예: "grip --force 20")
-// 연결된 동안 두 팔의 상태를 대시보드의 라이브 트윈으로도 보낸다 (--live-port 8766, 0이면 보내지 않는다).
+// 연결된 동안 두 팔의 상태를 대시보드의 라이브 트윈으로도 보낸다 (--live-port 8766, 0이면 보내지 않는다. 다른 PC의 대시보드로 보내려면 --live-host <그 PC의 IP>).
 // release는 두 팔 TCP 높이가 받침 높이에서 --tol-mm(기본 1.0) 안일 때만 연다. 이 조건을 끄는 인자는 없다:
 // 판을 내려놓은 것을 확인하기 전에 열면 판이 떨어진다 (12.19에 50 mm 떨어짐).
 // 비상정지는 사람이 잡는다. 이 도구는 이상이 보이면 StopMotion을 보내지만 비상정지를 대신하지 않는다.
@@ -464,7 +464,7 @@ int Run(int argc, char** argv) {
   // 정적 저장소에 두어 소멸자를 부르지 않는다 (main이 _Exit로 끝낸다. run_real과 같음)
   static Arm arm[2];
   Connect(arm);
-  const tilt_speed::LivePublisher live(arm, "plate_ctl " + mode, live_port);
+  const tilt_speed::LivePublisher live(arm, "plate_ctl " + mode, live_port, Get(args, "live-host", twintilt::real::LiveSender::kDefaultHost));
   if (mode == "status") {
     std::array<double, 2> seat{};
     bool has_seat = true;

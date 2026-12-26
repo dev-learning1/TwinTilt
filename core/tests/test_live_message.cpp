@@ -73,4 +73,9 @@ TEST(LiveSender, RejectsBadPorts) {
   EXPECT_THROW(LiveSender(65536), std::invalid_argument);
 }
 
+TEST(LiveSender, TakesOnlyAnIpv4AddressAsHost) {
+  EXPECT_NO_THROW(LiveSender(8766, "127.0.0.2"));
+  for (const char* host : {"", "localhost", "127.0.0", "127.0.0.1:8766"}) EXPECT_THROW(LiveSender(8766, host), std::invalid_argument) << host;
+}
+
 }  // namespace

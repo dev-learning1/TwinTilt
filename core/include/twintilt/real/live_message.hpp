@@ -1,5 +1,7 @@
 #pragma once
 
+#include <netinet/in.h>
+
 #include <array>
 #include <optional>
 #include <string>
@@ -30,13 +32,15 @@ struct LiveState {
 // JSON 한 줄로 만든다. 유한하지 않은 값이 든 항목은 null로 보낸다 (받는 쪽이 메시지 전체를 버리지 않게)
 std::string LiveMessageJson(const LiveState& state);
 
-// 이 PC 안(127.0.0.1)의 UDP로 보낸다. 받는 쪽이 없어도 기다리거나 실패하지 않는다
+// UDP로 보낸다. 받는 쪽이 없어도 기다리거나 실패하지 않는다. 기본은 이 PC 안(127.0.0.1)이고,
+// host에 다른 PC의 IPv4 주소를 주면 그 PC로 보낸다 (받는 PC는 TWINTILT_LIVE_FROM으로 이 PC를 허용해야 한다)
 class LiveSender {
  public:
   static constexpr int kDefaultPort = 8766;
+  static constexpr const char* kDefaultHost = "127.0.0.1";
 
-  // 포트가 1~65535가 아니면 std::invalid_argument, 소켓을 만들지 못하면 std::runtime_error
-  explicit LiveSender(int port = kDefaultPort);
+  // 포트가 1~65535가 아니거나 host가 IPv4 주소가 아니면 std::invalid_argument, 소켓을 만들지 못하면 std::runtime_error
+  explicit LiveSender(int port = kDefaultPort, const std::string& host = kDefaultHost);
   ~LiveSender();
   LiveSender(const LiveSender&) = delete;
   LiveSender& operator=(const LiveSender&) = delete;
@@ -45,7 +49,7 @@ class LiveSender {
 
  private:
   int fd_ = -1;
-  int port_;
+  sockaddr_in to_{};
 };
 
 }  // namespace twintilt::real

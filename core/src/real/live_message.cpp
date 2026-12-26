@@ -68,8 +68,11 @@ std::string LiveMessageJson(const LiveState& s) {
   return out + "}";
 }
 
-LiveSender::LiveSender(int port) : port_(port) {
+LiveSender::LiveSender(int port, const std::string& host) {
   if (port < 1 || port > 65535) throw std::invalid_argument("라이브 트윈 포트는 1~65535");
+  to_.sin_family = AF_INET;
+  to_.sin_port = htons(static_cast<uint16_t>(port));
+  if (::inet_pton(AF_INET, host.c_str(), &to_.sin_addr) != 1) throw std::invalid_argument("라이브 트윈을 받을 PC는 IPv4 주소로 적습니다: " + host);
   fd_ = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
   if (fd_ < 0) throw std::runtime_error("라이브 트윈 소켓을 만들지 못했습니다");
 }
@@ -78,12 +81,8 @@ LiveSender::~LiveSender() { ::close(fd_); }
 
 void LiveSender::Send(const LiveState& state) const {
   const std::string body = LiveMessageJson(state);
-  sockaddr_in to{};
-  to.sin_family = AF_INET;
-  to.sin_port = htons(static_cast<uint16_t>(port_));
-  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   // 화면은 다음 메시지로 이어지므로 보내지 못한 것은 버린다
-  (void)::sendto(fd_, body.data(), body.size(), MSG_DONTWAIT | MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+  (void)::sendto(fd_, body.data(), body.size(), MSG_DONTWAIT | MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&to_), sizeof(to_));
 }
 
 }  // namespace twintilt::real

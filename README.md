@@ -192,7 +192,7 @@ python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.pn
 ./build/core/apps/run_real go --policy <경로>.onnx --episodes 10   # 공이 출발점에서 멀면 다시 놓을지 묻고, 판 roll이 밀리면 경고한다
 
 # 라이브 트윈: 두 팔의 지금 상태를 읽어 대시보드에 그대로 보여 준다 (로봇을 움직이지 않음. 대시보드는 dashboard/에서 npm run dev)
-./build/core/apps/live_reader   # 로봇은 연결을 하나만 받는다: 켜져 있으면 plate_ctl·run_real이 멈추므로 먼저 끈다. plate_ctl은 같은 신호를 직접 보낸다
+./build/core/apps/live_reader   # 로봇은 연결을 하나만 받는다: 켜져 있으면 plate_ctl·run_real이 멈추므로 먼저 끈다. plate_ctl과 run_real go는 같은 신호를 직접 보낸다
 ./build/core/apps/plate_ctl session   # 연결을 유지한 채 grip·move·release를 한 줄씩 입력한다. 명령 사이에도 라이브 트윈이 끊기지 않는다
 
 # Python 시험

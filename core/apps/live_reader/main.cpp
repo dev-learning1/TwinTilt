@@ -1,11 +1,11 @@
 // 두 팔의 지금 상태(관절각, 그리퍼)를 읽어 대시보드의 라이브 트윈으로 보낸다. 읽기만 한다: 로봇을 움직이는 명령은 없다.
 //
 //   python scripts/mujoco_bridge.py --live 와 대시보드를 켠 뒤
-//   live_reader [--hz 30] [--sec 0] [--port 8766] [--real-config <파일>]     # --sec 0이면 Ctrl-C까지
+//   live_reader [--hz 30] [--sec 0] [--host 127.0.0.1] [--port 8766] [--real-config <파일>]     # --sec 0이면 Ctrl-C까지
 //
 // 로봇은 연결을 하나만 받는다: 이 프로그램이 켜져 있으면 plate_ctl·run_real이 연결하지 못하고 멈춘다 (12.26 확인).
-// 로봇에 명령할 때는 먼저 끈다. plate_ctl은 자기 연결로 같은 신호를 직접 보낸다 (tilt_speed/live_arms.hpp).
-// 화면으로 가는 신호는 이 PC 안에서만 오간다 (형식은 twintilt/real/live_message.hpp).
+// 로봇에 명령할 때는 먼저 끈다. plate_ctl과 run_real은 자기 연결로 같은 신호를 직접 보낸다 (tilt_speed/live_arms.hpp).
+// 화면으로 가는 신호는 --host를 주지 않으면 이 PC 안에서만 오간다 (형식은 twintilt/real/live_message.hpp).
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -33,10 +33,10 @@ void OnSignal(int) { g_stop = 1; }
 using Args = std::map<std::string, std::string>;
 
 Args ParseArgs(int argc, char** argv) {
-  Args args{{"hz", "30"}, {"sec", "0"}, {"port", std::to_string(twintilt::real::LiveSender::kDefaultPort)}, {"real-config", ""}};
+  Args args{{"hz", "30"}, {"sec", "0"}, {"host", twintilt::real::LiveSender::kDefaultHost}, {"port", std::to_string(twintilt::real::LiveSender::kDefaultPort)}, {"real-config", ""}};
   for (int i = 1; i < argc; i += 2) {
     const std::string key = argv[i];
-    if (key.rfind("--", 0) != 0 || !args.count(key.substr(2))) throw std::invalid_argument("모르는 인자: " + key + " (--hz, --sec, --port, --real-config)");
+    if (key.rfind("--", 0) != 0 || !args.count(key.substr(2))) throw std::invalid_argument("모르는 인자: " + key + " (--hz, --sec, --host, --port, --real-config)");
     if (i + 1 >= argc) throw std::invalid_argument(key + " 값이 없습니다");
     args[key.substr(2)] = argv[i + 1];
   }
@@ -48,7 +48,7 @@ int Run(int argc, char** argv) {
   const double hz = std::stod(args.at("hz")), sec = std::stod(args.at("sec"));
   if (!(hz >= 1.0 && hz <= 60.0)) throw std::invalid_argument("--hz는 1~60");
   if (!(sec >= 0.0)) throw std::invalid_argument("--sec는 0 이상");
-  const twintilt::real::LiveSender sender(std::stoi(args.at("port")));
+  const twintilt::real::LiveSender sender(std::stoi(args.at("port")), args.at("host"));
   const std::string config = args.at("real-config").empty() ? twintilt::io::DefaultRealConfigPath() : args.at("real-config");
   const auto net = twintilt::io::LoadFr5Network(config);
 
@@ -60,7 +60,7 @@ int Run(int argc, char** argv) {
     if (!arm[a].Connect(net.ip[a].c_str())) throw std::runtime_error("연결 실패: " + net.ip[a]);
     if (g_stop) return 0;
   }
-  std::printf("읽어서 보냅니다 (%.0f Hz, 127.0.0.1:%s). 로봇은 움직이지 않습니다. 끝내기: Ctrl-C\n", hz, args.at("port").c_str());
+  std::printf("읽어서 보냅니다 (%.0f Hz, %s:%s). 로봇은 움직이지 않습니다. 끝내기: Ctrl-C\n", hz, args.at("host").c_str(), args.at("port").c_str());
   std::fflush(stdout);
 
   const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(1.0 / hz));

@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -40,11 +41,21 @@ class LivePublisher {
  public:
   static constexpr int kPeriodMs = 33;
 
+  // 팔 말고 보낼 값(IMU 기울기, 공, 에피소드 시간)을 채우는 함수. 이 클래스의 스레드에서 부르며, 앞에서 채운 값이 남아 있다
+  using Fill = std::function<void(twintilt::real::LiveState&)>;
+
   // port가 0이면 보내지 않는다
-  LivePublisher(Arm (&arm)[2], std::string source, int port) {
+  LivePublisher(Arm (&arm)[2], std::string source, int port, const std::string& host = twintilt::real::LiveSender::kDefaultHost, Fill fill = {}) {
     if (port == 0) return;
     try {
-      thread_ = std::thread([this, &arm, source = std::move(source), sender = std::make_unique<twintilt::real::LiveSender>(port)] { Loop(arm, source, *sender); });
+      thread_ = std::thread([this, &arm, source = std::move(source), sender = std::make_unique<twintilt::real::LiveSender>(port, host), fill = std::move(fill)] {
+        // 스레드에서 새어 나간 예외는 프로그램을 끝내므로 (로봇이 움직이는 중일 수 있다) 여기서 화면 신호만 그만 보낸다
+        try {
+          Loop(arm, source, *sender, fill);
+        } catch (const std::exception& e) {
+          std::fprintf(stderr, "라이브 트윈 신호를 그만 보냅니다: %s\n", e.what());
+        }
+      });
     } catch (const std::exception& e) {
       std::fprintf(stderr, "라이브 트윈 신호를 보내지 않습니다: %s\n", e.what());
     }
@@ -61,13 +72,14 @@ class LivePublisher {
   LivePublisher& operator=(const LivePublisher&) = delete;
 
  private:
-  void Loop(Arm (&arm)[2], const std::string& source, const twintilt::real::LiveSender& sender) {
+  void Loop(Arm (&arm)[2], const std::string& source, const twintilt::real::LiveSender& sender, const Fill& fill) {
     ROBOT_STATE_PKG state{};
     twintilt::real::LiveState live;
     live.source = source;
     std::unique_lock<std::mutex> lock(mutex_);
     while (!stop_) {
       live.arms = ReadLiveArms(arm, state, live.arms);
+      if (fill) fill(live);
       sender.Send(live);
       wake_.wait_for(lock, std::chrono::milliseconds(kPeriodMs), [this] { return stop_; });
     }

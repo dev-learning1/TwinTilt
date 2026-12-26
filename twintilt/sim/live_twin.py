@@ -1,6 +1,6 @@
 """실물의 지금 상태를 받아 MuJoCo 모델을 그대로 움직인다 (대시보드의 라이브 트윈).
 
-로봇 쪽 프로그램이 이 PC 안(127.0.0.1)의 UDP로 JSON 메시지를 보낸다. 보내는 쪽은 받는 쪽을 기다리지 않는다.
+로봇 쪽 프로그램이 UDP로 JSON 메시지를 보낸다. 기본은 이 PC 안(127.0.0.1)에서만 받는다. 보내는 쪽은 받는 쪽을 기다리지 않는다.
 
     {"source": "run_real",                        보내는 프로그램 이름
      "joints_deg": [[J1..J6], [J1..J6]],          arm_l, arm_r. 팔을 읽지 못하면 null
@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import socket
@@ -84,13 +85,21 @@ def _numbers(value: object, shape: tuple[int, ...]) -> np.ndarray | None:
 class LiveReceiver:
     """가장 새 메시지만 남긴다. 형식이 다른 메시지는 버리고 last_error에 적는다."""
 
-    def __init__(self, port: int = LIVE_PORT) -> None:
+    def __init__(self, port: int = LIVE_PORT, allow_from: str | None = None) -> None:
         """
+        Args:
+            allow_from: 신호를 보내는 다른 PC의 IPv4 주소. 주면 그 PC와 이 PC의 신호만 받고,
+                없으면 이 PC 안에서만 받는다.
+
         Raises:
+            ValueError: allow_from이 IPv4 주소가 아닐 때.
             OSError: 포트를 다른 프로그램이 쓰고 있을 때.
         """
+        self._allowed = {"127.0.0.1"}
+        if allow_from:
+            self._allowed.add(str(ipaddress.IPv4Address(allow_from)))
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._socket.bind(("127.0.0.1", port))
+        self._socket.bind(("0.0.0.0" if allow_from else "127.0.0.1", port))
         self._socket.setblocking(False)
         self.port: int = self._socket.getsockname()[1]
         self.last_error: str | None = None
@@ -101,9 +110,11 @@ class LiveReceiver:
         """마지막 메시지. 받은 지 STALE_SEC가 지났으면 None."""
         while True:
             try:
-                body = self._socket.recv(65536)
+                body, (sender, _) = self._socket.recvfrom(65536)
             except BlockingIOError:
                 break
+            if sender not in self._allowed:
+                continue
             try:
                 self._sample = parse_message(body)
             except ValueError as error:

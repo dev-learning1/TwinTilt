@@ -165,3 +165,23 @@ def test_receiver_keeps_the_newest_and_forgets_old_messages(monkeypatch):
     monkeypatch.setattr(live_twin, "STALE_SEC", 0.0)
     assert receiver.latest() is None
     receiver.close()
+
+
+def _send(host: str, port: int, source: str) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.bind((host, 0))
+        sender.sendto(json.dumps({"source": source}).encode(), ("127.0.0.1", port))
+    time.sleep(0.02)
+
+
+def test_receiver_takes_only_the_named_pc():
+    """다른 PC 대신 이 PC의 다른 주소(127.0.0.x)에서 보낸다."""
+    receiver = LiveReceiver(0, allow_from="127.0.0.2")
+    _send("127.0.0.3", receiver.port, "stranger")
+    assert receiver.latest() is None and receiver.last_error is None
+    for host in ("127.0.0.2", "127.0.0.1"):
+        _send(host, receiver.port, host)
+        assert receiver.latest().source == host
+    receiver.close()
+    with pytest.raises(ValueError):
+        LiveReceiver(0, allow_from="other-pc")

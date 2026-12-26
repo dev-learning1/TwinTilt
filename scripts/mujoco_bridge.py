@@ -193,12 +193,13 @@ class LiveSource:
 
     period = 0.05
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, allow_from: str | None = None) -> None:
         """
         Raises:
             OSError: 포트를 다른 브리지가 쓰고 있을 때.
+            ValueError: allow_from이 IPv4 주소가 아닐 때.
         """
-        self.receiver = LiveReceiver(port)
+        self.receiver = LiveReceiver(port, allow_from)
         self.name = f"udp:{self.receiver.port}"
         self.mirror = LiveMirror(load_maze(REAL_MAZE))
         self.images: dict[str, bytes] = {}
@@ -409,6 +410,11 @@ def main() -> None:
         help=f"정책 대신 실물의 지금 상태를 이 UDP 포트에서 받는다 (기본 {LIVE_PORT})",
     )
     parser.add_argument(
+        "--live-from",
+        default=os.environ.get("TWINTILT_LIVE_FROM") or None,
+        help="--live에서 신호를 받을 다른 PC의 IP. 기본: TWINTILT_LIVE_FROM, 없으면 이 PC에서만",
+    )
+    parser.add_argument(
         "--replay",
         type=Path,
         help="정책 대신 재생할 실물 기록 폴더 (captures/run_real)",
@@ -420,7 +426,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.live is not None:
-            source = LiveSource(args.live)
+            source = LiveSource(args.live, args.live_from)
         elif args.replay:
             source = ReplaySource(args.replay)
         else:
