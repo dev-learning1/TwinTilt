@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import socket
 import sys
@@ -9,8 +10,10 @@ import time
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from twintilt.sim import live_twin
+from twintilt.sim.fr5_render import MirrorRenderer
 from twintilt.sim.live_twin import LiveMirror, LiveReceiver, parse_message
 from twintilt.sim.maze_gen import REAL_MAZE
 from twintilt.sim.maze_model import REPO_ROOT, load_maze
@@ -130,6 +133,24 @@ def test_messages_from_cpp_are_read():
     empty = parse_message(CPP_EMPTY_MESSAGE)
     assert empty.joints_rad is None and empty.ball_mm is None
     assert empty.tilt_rad is None and empty.holding == (False, False)
+
+
+def test_grip_view_shows_the_fingers_moving(maze):
+    """손가락은 한쪽에 2.5 mm만 움직인다. 그리퍼를 크게 보는 시점에서는 그 차이가 보여야 한다."""
+    mirror = LiveMirror(maze)
+    renderer = MirrorRenderer(mirror)
+    camera = {"tilt": 82.0, "spin": 90.0, "zoom": 0.78}
+    joints = np.degrees(mirror.joints_rad).tolist()
+    changed = {}
+    for target in ("board", "grip_r"):
+        views = []
+        for pct in (87, 100):
+            body = {"source": "x", "joints_deg": joints, "gripper_pct": [pct, pct]}
+            mirror.apply(parse_message(json.dumps(body).encode()))
+            jpeg = renderer.render(camera, target)["view"]
+            views.append(np.asarray(Image.open(io.BytesIO(jpeg)).convert("L"), int))
+        changed[target] = np.count_nonzero(np.abs(views[1] - views[0]) > 12)
+    assert changed["grip_r"] > 5000 and changed["grip_r"] > 10 * changed["board"]
 
 
 def test_receiver_keeps_the_newest_and_forgets_old_messages(monkeypatch):

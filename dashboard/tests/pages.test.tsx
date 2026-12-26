@@ -68,6 +68,11 @@ describe('pages', () => {
     expect(held).not.toContain('신호가 없습니다');
     expect(held).toContain('판 잡음');
     expect(held).toContain('공 안 보임');
+    expect(held).not.toContain('%</span>');
+    const grippers = { L: { pct: 87, held: true }, R: { pct: 100, held: false } };
+    const text = page({ connected: true, arms: true, grippers }).replaceAll('<!-- -->', '');
+    expect(text).toContain('왼쪽 그리퍼 87% 잡음');
+    expect(text).toContain('오른쪽 그리퍼 100% 안 잡음');
     expect(held).not.toContain('+12.3');
     expect(held).toContain('정책 실행 중 아님');
     expect(page({ connected: true, ballSeen: true })).toContain('+12.3');

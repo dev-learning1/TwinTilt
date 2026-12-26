@@ -15,7 +15,7 @@
 }
 .segmented.large { padding: 4px; background: var(--surface); border-radius: 10px; }
 .large .segment { min-height: 44px; padding: 0 16px; border-radius: 7px; }
-.readouts { display: flex; gap: 16px; color: var(--muted); }
+.readouts { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
 .stage {
   flex: 1 1 auto; min-height: 620px; position: relative;
   display: flex; align-items: center; justify-content: center; perspective: 1500px;

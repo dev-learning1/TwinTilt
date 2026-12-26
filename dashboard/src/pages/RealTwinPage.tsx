@@ -2,7 +2,7 @@ import { LiveLayout } from '../components/live/LiveLayout';
 import { MujocoCameraPanel } from '../components/live/MujocoCameraPanel';
 import { MujocoViewport } from '../components/twin/MujocoViewport';
 import type { LiveOptions } from '../domain/LiveOptions';
-import type { LiveState } from '../domain/live';
+import type { GripperState, LiveState } from '../domain/live';
 import { LIVE_URL } from '../domain/mujoco';
 
 interface RealTwinPageProps {
@@ -11,6 +11,8 @@ interface RealTwinPageProps {
   online: boolean;
   error: string | null;
 }
+
+const gripperText = ({ pct, held }: GripperState) => `${Math.round(pct)}% ${held ? '잡음' : '안 잡음'}`;
 
 /** 실물의 지금 상태를 MuJoCo로 보여 주는 디지털 트윈. 신호가 없으면 시뮬레이션으로 대신하지 않고 알린다. */
 export function RealTwinPage({ options, state, online, error }: RealTwinPageProps) {
@@ -32,11 +34,18 @@ export function RealTwinPage({ options, state, online, error }: RealTwinPageProp
           error={error}
           notice={live.connected ? null : waiting}
           initialCamera={options.camera}
+          gripViews
           readouts={
             live.connected && (
               <>
                 <span>실물 · {state.run}</span>
                 <span>판 {live.held ? '잡음' : '안 잡음'}</span>
+                {live.grippers && (
+                  <>
+                    <span title="그리퍼가 열린 정도. 100%가 완전히 열림">왼쪽 그리퍼 {gripperText(live.grippers.L)}</span>
+                    <span title="그리퍼가 열린 정도. 100%가 완전히 열림">오른쪽 그리퍼 {gripperText(live.grippers.R)}</span>
+                  </>
+                )}
                 <span>공 {live.ballSeen ? '보임' : '안 보임'}</span>
               </>
             )

@@ -13,6 +13,9 @@ from twintilt.sim.fr5_mirror import DualArmMirror, RealArmMirror
 VIEW_SIZE = (1280, 960)
 TOP_SIZE = (480, 360)
 TOP_CAMERA = {"tilt": 0.0, "spin": 0.0, "zoom": 3.0}
+# 시점이 보는 곳. board는 판 전체, 나머지는 그쪽 손잡이를 크게 본다
+CAMERA_TARGETS = ("board", "grip_l", "grip_r")
+GRIP_DISTANCE_M = 0.11
 
 
 def orbit_camera(
@@ -48,11 +51,18 @@ class MirrorRenderer:
         self._top = mujoco.Renderer(mirror.model, TOP_SIZE[1], TOP_SIZE[0])
         self._top_camera = orbit_camera(TOP_CAMERA, mirror.pivot)
 
-    def render(self, camera: dict[str, float]) -> dict[str, bytes]:
+    def render(
+        self, camera: dict[str, float], target: str = "board"
+    ) -> dict[str, bytes]:
+        """target: CAMERA_TARGETS 가운데 하나."""
         mirror = self.mirror
-        view = orbit_camera(
-            camera, mirror.pivot, mirror.view_height_m, mirror.view_distance_m
-        )
+        if target == "board":
+            view = orbit_camera(
+                camera, mirror.pivot, mirror.view_height_m, mirror.view_distance_m
+            )
+        else:
+            handle = mirror.data.site(target).xpos
+            view = orbit_camera(camera, handle, 0.0, GRIP_DISTANCE_M)
         self._view.update_scene(mirror.data, view)
         self._top.update_scene(mirror.data, self._top_camera)
         return {"view": _jpeg(self._view.render()), "top": _jpeg(self._top.render())}
