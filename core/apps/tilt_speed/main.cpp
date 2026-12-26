@@ -375,7 +375,9 @@ int Run(int argc, char** argv) {
   if (wait_ball && !args.count("ball")) throw std::invalid_argument("--wait-ball은 --ball과 같이 준다");
   const Settings s = MakeSettings(argv[1], args);
 
-  Arm arm[2];
+  // FRRobot 소멸자는 RPC가 띄운 상태 수신 스레드를 멈추지 않고 메모리만 해제한다. 스레드가 해제된 메모리를 계속 써서 비정상 종료하거나 출력이 깨진다 (12.26, TS-CONTROL-02).
+  // 정적 저장소에 두어 소멸자를 부르지 않는다 (main이 _Exit로 끝낸다. run_real과 같음)
+  static Arm arm[2];
   const control::DualJoints seed = ConnectArms(s.net, arm);
   const control::IkControllerConfig ik_cfg = CalibrateAndReport(seed);
   const bool start_ok = CheckIkPlan(s, control::IkController(ik_cfg), seed);
