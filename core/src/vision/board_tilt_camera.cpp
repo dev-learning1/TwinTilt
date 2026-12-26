@@ -96,6 +96,16 @@ std::optional<BallEstimate> BoardTiltCamera::EstimateBall(double t_sec) const {
   return ball_kalman_.Estimate(t_sec);
 }
 
+cv::Mat BoardTiltCamera::TakeFrame() {
+  cv::Mat frame;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    cv::swap(frame, taken_frame_);
+  }
+  frame_wanted_ = true;
+  return frame;
+}
+
 void BoardTiltCamera::Run() {
   cv::Mat frame;
   std::vector<Eigen::Matrix3d> first;
@@ -109,6 +119,11 @@ void BoardTiltCamera::Run() {
       recorder = recorder_;
     }
     if (recorder) recorder->Push(frame, t, tracker_ ? frames_ : 0, last_detection_, last_measured_);
+    if (frame_wanted_.exchange(false)) {
+      cv::Mat copy = frame.clone();
+      std::lock_guard<std::mutex> lock(mutex_);
+      cv::swap(taken_frame_, copy);
+    }
     if (!est || est->held) continue;
     const Eigen::Matrix3d rotation = est->pose.rotation;
     if (!ready_) {

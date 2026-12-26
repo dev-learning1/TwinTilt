@@ -45,6 +45,9 @@
 // 두 팔이 판을 서로 밀거나 판이 걸린 것이므로, 멈춘 뒤에는 원인을 확인하고 다시 시작한다. 수평으로 되돌리지 않는다.
 // --torque-limit-scale(기본 1, (0, 1])은 한계에 곱한다. 정말 멈추는지 확인할 때 줄여서 쓴다 (예: 0.3).
 // 에피소드의 최대 차이(한계 대비 비율)는 episodes.csv의 max_torque_ratio 열에 남는다.
+// 라이브 트윈 (--live-port, 기본 8766, 0이면 보내지 않는다): 카메라를 연 뒤부터 두 팔, IMU 기울기, 공, 에피소드 시간, 카메라 화면을 대시보드로 보낸다.
+// 별도 스레드가 이미 읽어 둔 값을 복사해 보내기만 하고, 보내지 못해도 로봇은 그대로 움직인다.
+// 다른 PC의 대시보드로 보내려면 --live-host <그 PC의 IP>를 준다 (받는 PC의 설정은 dashboard/README.md).
 // 비상정지는 사람이 잡는다. Ctrl+C를 누르면 판을 수평으로 되돌린 뒤 끝낸다.
 #include <algorithm>
 #include <atomic>
@@ -59,6 +62,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -68,6 +72,8 @@
 #include <unistd.h>
 
 #include "arm.hpp"
+#include "live_arms.hpp"
+#include "live_ball.hpp"
 #include "real_setup.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/control/ik_controller.hpp"
@@ -85,6 +91,7 @@
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
 #include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/live_photo.hpp"
 #include "twintilt/vision/vision_config.hpp"
 
 using namespace twintilt;
@@ -111,6 +118,8 @@ struct Settings {
   double max_dev_deg = 5.0;      // 명령과 측정 관절의 허용 차이 (tilt_speed와 같음)
   double still_speed_mps = 0.03;  // 시작 전 공이 멈췄다고 보는 속도
   double start_wait_sec = 15.0;   // Enter 뒤 공이 보이고 멈추기를 기다리는 시간
+  int live_port = real::LiveSender::kDefaultPort;  // 라이브 트윈 신호를 보낼 곳. 0이면 보내지 않는다
+  std::string live_host;
   std::string policy_path;
   std::string out_dir;
   control::SafetyConfig safety;
@@ -186,6 +195,10 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   if (!(torque_scale > 0.0 && torque_scale <= 1.0)) throw std::invalid_argument("--torque-limit-scale은 (0, 1]");
   for (double& limit : s.torque.limit) limit *= torque_scale;
 
+  s.live_port = std::stoi(Get(args, "live-port", std::to_string(real::LiveSender::kDefaultPort)));
+  s.live_host = Get(args, "live-host", real::LiveSender::kDefaultHost);
+  if (s.live_port != 0) const real::LiveSender check_live(s.live_port, s.live_host);  // 값 검사
+
   s.out_dir = Get(args, "out-dir", "captures/run_real/" + NowStamp());
   return s;
 }
@@ -243,6 +256,52 @@ std::string CheckTorque(real::TorqueGuard& guard, const Arm (&arm)[2], const io:
   return buf;
 }
 
+// ---------------------------------------------------------------- 라이브 트윈
+// 팔 말고 화면에 보낼 값. Fill은 LivePublisher의 스레드가, 나머지는 제어하는 스레드가 부른다
+class LiveSensors {
+ public:
+  // imu_zero_deg는 지금 IMU 영점을 잡은 자세의 기울기 (중력 기준 수평에서 pitch, roll) [°]
+  LiveSensors(vision::BoardTiltCamera& camera, const sensing::ImuSerialReader& imu, const Eigen::Vector2d& imu_zero_deg) : camera_(camera), imu_(imu), imu_zero_deg_(imu_zero_deg) {}
+
+  // IMU 영점을 다시 잡는 동안에는 마지막 기울기를 그대로 보낸다 (영점이 바뀌는 순간 화면의 판이 튀지 않게)
+  void HoldTilt() { SetImuZero(std::nullopt); }
+  void SetImuZero(const std::optional<Eigen::Vector2d>& deg) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    imu_zero_deg_ = deg;
+  }
+  // 정책이 푸는 동안의 시작 시각. 풀고 있지 않으면 NaN. 8 ms 루프에서 불러도 기다리지 않는다
+  void SetEpisodeStart(double t) { episode_start_ = t; }
+
+  void Fill(real::LiveState& live) {
+    const double now = MonotonicSec();
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (imu_zero_deg_) {
+        const sensing::ImuSerialReader::Reading r = imu_.Latest();
+        live.tilt_deg.reset();
+        if (r.tilt_valid && r.age_sec <= 0.5) live.tilt_deg = {r.tilt.pitch_deg + imu_zero_deg_->x(), r.tilt.roll_deg + imu_zero_deg_->y()};
+      }
+    }
+    live.ball = tilt_speed::ToLiveBall(camera_.EstimateBall(now));
+    live.episode_sec.reset();
+    const double start = episode_start_;
+    if (!std::isnan(start)) live.episode_sec = std::max(0.0, now - start);
+    live.photo.clear();
+    if (++fills_ % kPhotoEvery != 0) return;
+    live.photo = vision::EncodeLivePhoto(camera_.TakeFrame());
+  }
+
+ private:
+  static constexpr int kPhotoEvery = 2;  // 신호 두 번에 화면 한 장 (초당 약 15장)
+
+  vision::BoardTiltCamera& camera_;
+  int fills_ = 0;
+  const sensing::ImuSerialReader& imu_;
+  std::mutex mutex_;
+  std::optional<Eigen::Vector2d> imu_zero_deg_;
+  std::atomic<double> episode_start_{kNan};
+};
+
 // ---------------------------------------------------------------- 에피소드
 struct EpisodeResult {
   real::EpisodeOutcome outcome = real::EpisodeOutcome::kRunning;
@@ -269,6 +328,7 @@ struct Loop {
   obs::ObsBuilder& builder;
   real::EpisodeJudge& judge;
   real::TorqueGuard& torque;
+  LiveSensors& live;
 };
 
 void LogStep(io::CsvLog& log, double t, const obs::Observation& o, const control::TiltAction& a, const Eigen::Vector2d& target,
@@ -333,6 +393,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
   L.judge.Reset(t0);
   L.builder.Reset();
   L.torque.Reset();
+  L.live.SetEpisodeStart(t0);
   Eigen::Vector2d target = Eigen::Vector2d::Zero();
   Eigen::Vector2d last_cmd = Eigen::Vector2d::Zero();
   double next_policy = t0;
@@ -375,6 +436,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
       if (g_interrupt) r.interrupted = true;
       if (r.outcome != real::EpisodeOutcome::kRunning || r.interrupted) {
         leveling = true;
+        L.live.SetEpisodeStart(kNan);
         r.duration_sec = now - t0;
       } else if (now >= next_policy) {
         const Eigen::Vector2d imu_tilt(DegToRad(imu.tilt.pitch_deg), DegToRad(imu.tilt.roll_deg));
@@ -435,6 +497,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
       next = Clock::now();
     }
   }
+  L.live.SetEpisodeStart(kNan);
   for (int a = 0; a < 2; ++a) L.arm[a].robot.ServoMoveEnd(s.comm);
   if (!why.empty())
     for (int a = 0; a < 2; ++a) L.arm[a].robot.StopMotion();
@@ -637,6 +700,9 @@ int Run(int argc, char** argv) {
   }
   const auto imu = OpenImu(args, s.net, arm);
   const auto camera = OpenCamera(args, s.camera, s.ball);
+  // 지금 IMU 영점은 명령 0° 자세에서 잡았고, 그 자세는 수평에서 -(수평 보정)만큼 기울어 있다
+  LiveSensors live(*camera, *imu, -s.level_rad * (180.0 / kPi));
+  const LivePublisher publisher(arm, "run_real", s.live_port, s.live_host, [&live](real::LiveState& state) { live.Fill(state); });
   control::SafetyFilter safety(s.safety, ik_cfg);
   real::TorqueGuard torque(s.torque);
   const bool has_level = s.level_rad.cwiseAbs().maxCoeff() > 0.0;
@@ -648,7 +714,9 @@ int Run(int argc, char** argv) {
     const std::string why = RampTilt(s, arm, safety, torque, {0.0, 0.0}, s.level_rad);
     if (!why.empty()) throw std::runtime_error("수평 보정 이동 실패: " + why);
     std::this_thread::sleep_for(std::chrono::duration<double>(GetNumber(args, "imu-settle-sec", "1")));
+    live.HoldTilt();
     imu->Calibrate(GetNumber(args, "imu-zero-sec", "2"));
+    live.SetImuZero(Eigen::Vector2d::Zero());
     std::printf("수평 보정 자세에서 IMU 영점 완료\n");
   }
   real::EpisodeJudge judge(s.judge);
@@ -656,7 +724,7 @@ int Run(int argc, char** argv) {
   std::printf("기록 폴더: %s\n", s.out_dir.c_str());
   std::signal(SIGINT, OnSigint);
 
-  Loop loop{s, arm, safety, *camera, *imu, policy, builder, judge, torque};
+  Loop loop{s, arm, safety, *camera, *imu, policy, builder, judge, torque, live};
   std::vector<EpisodeResult> results;
   bool imu_lost = false;  // 시작 전에 IMU 값이 끊겨 세션을 끝냈다
   for (int ep = 1; ep <= s.episodes && !g_interrupt; ++ep) {

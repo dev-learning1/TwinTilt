@@ -6,16 +6,28 @@
 
 from __future__ import annotations
 
+from functools import cache
+from pathlib import Path
+
 import mujoco
 import numpy as np
 import twintilt_core
 
+from twintilt.sim.exit_drop import ExitDrop
 from twintilt.sim.fr5_model import ARMS, build_dual_spec
-from twintilt.sim.maze_model import BOARD_BODY, Maze
+from twintilt.sim.maze_model import BOARD_BODY, REPO_ROOT, Maze
 from twintilt.sim.mirror_theme import add_theme_assets, apply_theme
 
 # 실물 배치에서는 판이 베이스 밑면과 거의 같은 높이라, 바닥을 내리고 베이스 아래에 받침을 그린다 (표시용)
 REAL_GROUND_DROP_M = 0.15
+
+# 실물은 그리퍼 몸체 아랫면이 손잡이 윗면보다 5 mm 위에 있다 (2026-12-26 사진과 실측).
+# 몸체 아랫면은 플랜지에서 122 mm, 로봇의 TCP는 150 mm, 손잡이 두께는 10 mm이므로 TCP는 손잡이 중심보다
+# 150 - (122 + 5 + 5) = 18 mm 아래에 있다. 표시용이다: IK 설정(IkControllerConfig.real)은 TCP를 손잡이 중심으로 본다
+REAL_TCP_BELOW_GRIP_M = 0.018
+
+# 그리퍼 몸체 메시에서 이 높이부터 아랫면까지가 은색 금속 블록이다 (메시 좌표의 z)
+GRIPPER_BLOCK_Z_M = 0.0895
 
 
 def build_mirror_model(
@@ -42,10 +54,49 @@ def build_mirror_model(
         contype=0,
         conaffinity=0,
     )
+    _split_gripper_block(spec)
     add_theme_assets(spec)
     model = spec.compile()
     apply_theme(model)
     return model
+
+
+def _split_gripper_block(spec: mujoco.MjSpec) -> None:
+    """그리퍼 몸체 메시를 검은 몸체와 은색 블록으로 나눈다. 메시 하나에는 색을 하나만 줄 수 있다."""
+    for arm in ARMS:
+        body = spec.geom(f"{arm}_g_mesh")
+        path = REPO_ROOT / "assets/mjcf/meshes/fr5" / spec.mesh(body.meshname).file
+        for name, (vertices, faces) in _gripper_parts(path).items():
+            spec.add_mesh(
+                name=f"{arm}_gripper_{name}",
+                uservert=vertices.ravel(),
+                userface=faces.ravel(),
+                inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,  # 닫힌 면이 아니다
+            )
+        body.meshname = f"{arm}_gripper_body"
+        spec.body(f"{arm}_gripper").add_geom(
+            name=f"{arm}_g_block",
+            type=mujoco.mjtGeom.mjGEOM_MESH,
+            meshname=f"{arm}_gripper_block",
+            pos=body.pos,
+            quat=(0, 0, 0, 1),  # g_mesh와 같은 z축 180도
+            group=body.group,
+            contype=0,
+            conaffinity=0,
+            density=0,
+        )
+
+
+@cache
+def _gripper_parts(path: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """그리퍼 몸체의 이진 STL → 부분마다 (꼭짓점 (N,3) [m], 삼각형의 꼭짓점 번호)."""
+    record = np.dtype([("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("_", "<u2")])
+    triangles = np.fromfile(path, dtype=record, offset=84)["vertices"].astype(float)
+    block = triangles[:, :, 2].min(axis=1) > GRIPPER_BLOCK_Z_M - 1e-5
+    return {
+        name: np.unique(part.reshape(-1, 3), axis=0, return_inverse=True)
+        for name, part in (("body", triangles[~block]), ("block", triangles[block]))
+    }
 
 
 def _move_arms(spec: mujoco.MjSpec, mounts: dict[str, np.ndarray]) -> None:
@@ -182,9 +233,34 @@ def real_mounts(maze: Maze) -> dict[str, np.ndarray]:
     mounts = {}
     for arm, side, angles in zip(ARMS, ("l", "r"), joints, strict=True):
         grip = home.site(f"grip_{side}")
-        hand = _pose(grip.xpos, grip.xmat)
+        hand = _pose(grip.xpos - (0, 0, REAL_TCP_BELOW_GRIP_M), grip.xmat)
         mounts[arm] = hand @ np.linalg.inv(ik.forward_kinematics(angles))
     return mounts
+
+
+def push_ball_off_walls(maze: Maze, ball_m: np.ndarray) -> np.ndarray:
+    """벽에 파고든 공을 벽 면에 닿는 가장 가까운 자리로 옮긴다. 판 좌표 (2,) [m].
+
+    카메라로 잰 공 위치는 벽 쪽으로 몇 mm 벗어날 수 있어 (12.20, 12.26 실측 최대 약 4 mm) 그대로 그리면
+    벽을 뚫고 보인다. 화면에 그릴 때만 쓴다: 표시하는 좌표와 정책이 받는 값은 잰 그대로다.
+    """
+    gap = maze.ball_radius_m + maze.wall_thickness_m / 2
+    limit = np.array(maze.board_size_m) / 2 - maze.ball_radius_m
+    walls = np.array(maze.walls_m).reshape(-1, 2, 2)
+    ball = np.array(ball_m, dtype=float)
+    for _ in range(20):  # 두 벽 사이의 구석에서는 번갈아 밀어 수렴한다
+        before = ball.copy()
+        for start, end in walls:
+            along = end - start
+            t = np.clip((ball - start) @ along / (along @ along), 0.0, 1.0)
+            away = ball - (start + t * along)
+            distance = np.linalg.norm(away)
+            if 1e-9 < distance < gap:
+                ball += away * (gap / distance - 1.0)
+        ball = np.clip(ball, -limit, limit)
+        if np.abs(ball - before).max() < 1e-6:
+            break
+    return ball
 
 
 class RealArmMirror(_Mirror):
@@ -192,7 +268,7 @@ class RealArmMirror(_Mirror):
 
     판의 높이와 위치는 재지 않으므로 두 손의 가운데로 정한다. 기울기는 관절이 아니라 IMU 값을
     받으므로, 판이 손에서 밀리면 화면에서도 손과 어긋난다.
-    그리퍼 모델이 실물 TCP보다 13 mm 짧아 손끝이 손잡이보다 조금 위에 그려진다.
+    손의 높이는 실물에서 문 자리에 맞춘다 (REAL_TCP_BELOW_GRIP_M).
     """
 
     # 실물 배치는 팔꿈치가 높다
@@ -200,11 +276,25 @@ class RealArmMirror(_Mirror):
     view_distance_m = 1.7
 
     def __init__(self, maze: Maze) -> None:
+        self._maze = maze
         self._mounts = real_mounts(maze)
         super().__init__(build_mirror_model(maze, self._mounts))
         self._ik = twintilt_core.IkController(twintilt_core.IkControllerConfig.real())
+        self.drop = ExitDrop(maze)
+        self._ball_rgba = self.model.geom("ball").rgba  # 모델을 가리키는 배열
         grips = [self.model.site(f"grip_{side}").pos for side in ("l", "r")]
-        self._grip_center = np.mean(grips, axis=0)  # 판 좌표
+        # 두 손(TCP)의 가운데. 판 좌표
+        self._grip_center = np.mean(grips, axis=0) - (0, 0, REAL_TCP_BELOW_GRIP_M)
+
+    def _place(
+        self,
+        joints_rad: np.ndarray,
+        position: np.ndarray,
+        rotation: np.ndarray,
+        ball_board_m: tuple[float, float, float],
+    ) -> None:
+        x, y = push_ball_off_walls(self._maze, ball_board_m[:2])
+        super()._place(joints_rad, position, rotation, (x, y, ball_board_m[2]))
 
     def hand_positions(self, joints_rad: np.ndarray) -> np.ndarray:
         """(2,6) 관절각 → (2,3) 월드에서 본 두 손 위치 [m]."""
@@ -214,6 +304,9 @@ class RealArmMirror(_Mirror):
                 for arm, angles in zip(ARMS, joints_rad, strict=True)
             ]
         )
+
+    def show_ball(self, visible: bool) -> None:
+        self._ball_rgba[3] = 1.0 if visible else 0.0
 
     def update(
         self,

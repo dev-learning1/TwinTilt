@@ -41,6 +41,10 @@ describe('domain', () => {
     expect(top.scale(-500)).toBe(top);
     const turned = OrbitCamera.preset('free').rotate(10, 1000);
     expect([turned.tilt, turned.spin]).toEqual([0, 30]);
+    const grip = OrbitCamera.preset('gripR');
+    expect([top.target, grip.target, OrbitCamera.preset('gripL').target]).toEqual(['board', 'grip_r', 'grip_l']);
+    expect(grip.rotate(10, 0).spin).toBe(86);
+    expect(grip.rotate(10, 0).target).toBe('grip_r');
   });
 
   it('query의 모르는 값은 기본값이 된다', () => {

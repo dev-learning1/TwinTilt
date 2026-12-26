@@ -1,4 +1,12 @@
 import { EMPTY_STATE, type MujocoState } from './mujoco';
+import type { Side } from './types';
+
+export interface GripperState {
+  /** 열린 정도 [%]. 100이 완전히 열림 */
+  pct: number;
+  /** 물체를 물었는지 */
+  held: boolean;
+}
 
 /** /api/live/state가 주는 형식 (scripts/mujoco_bridge.py의 LiveSource). */
 export interface LiveState extends MujocoState {
@@ -9,7 +17,11 @@ export interface LiveState extends MujocoState {
     arms: boolean;
     /** 두 그리퍼가 판을 물고 있는지 */
     held: boolean;
+    /** 팔 신호가 없으면 null */
+    grippers: Record<Side, GripperState> | null;
     ballSeen: boolean;
+    /** 실제 카메라 화면이 들어오는지 */
+    camera: boolean;
     tiltFrom: 'imu' | 'joints';
     /** 정책이 미로를 푸는 중인지 */
     running: boolean;
@@ -20,5 +32,5 @@ export interface LiveState extends MujocoState {
 
 export const EMPTY_LIVE: LiveState = {
   ...EMPTY_STATE,
-  live: { connected: false, arms: false, held: false, ballSeen: false, tiltFrom: 'joints', running: false, error: null },
+  live: { connected: false, arms: false, held: false, grippers: null, ballSeen: false, camera: false, tiltFrom: 'joints', running: false, error: null },
 };

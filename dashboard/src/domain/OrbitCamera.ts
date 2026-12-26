@@ -7,9 +7,20 @@ export const CAMERA_PRESETS = {
   free: { label: '자유 회전', hint: '드래그로 회전 · 휠로 확대', tilt: 62, spin: 34 },
 };
 
-export type CameraKey = keyof typeof CAMERA_PRESETS;
+/** 그리퍼를 바깥쪽 옆에서 크게 보는 시점. 손가락은 한쪽에 2.5 mm만 움직여 멀리서는 보이지 않는다. */
+export const GRIP_PRESETS = {
+  gripL: { label: '왼쪽 그리퍼', hint: '드래그로 회전 · 휠로 확대', tilt: 82, spin: -90 },
+  gripR: { label: '오른쪽 그리퍼', hint: '드래그로 회전 · 휠로 확대', tilt: 82, spin: 90 },
+};
 
-/** 3D 화면의 시점 (불변 값). free 프리셋에서만 드래그·휠로 바뀐다. */
+export const LIVE_PRESETS = { ...CAMERA_PRESETS, ...GRIP_PRESETS };
+
+export type CameraKey = keyof typeof LIVE_PRESETS;
+
+/** MuJoCo 카메라가 보는 곳 (scripts/mujoco_bridge.py의 /camera target). */
+export type CameraTarget = 'board' | 'grip_l' | 'grip_r';
+
+/** 3D 화면의 시점 (불변 값). free와 그리퍼 프리셋에서만 드래그·휠로 바뀐다. */
 export class OrbitCamera {
   static readonly BASE_ZOOM = 0.78;
 
@@ -21,16 +32,21 @@ export class OrbitCamera {
   ) {}
 
   static preset(key: CameraKey) {
-    const { tilt, spin } = CAMERA_PRESETS[key];
+    const { tilt, spin } = LIVE_PRESETS[key];
     return new OrbitCamera(key, tilt, spin, OrbitCamera.BASE_ZOOM);
   }
 
   get free() {
-    return this.key === 'free';
+    return this.key === 'free' || this.target !== 'board';
+  }
+
+  get target(): CameraTarget {
+    if (this.key === 'gripL') return 'grip_l';
+    return this.key === 'gripR' ? 'grip_r' : 'board';
   }
 
   get hint() {
-    return CAMERA_PRESETS[this.key].hint;
+    return LIVE_PRESETS[this.key].hint;
   }
 
   rotate(dx: number, dy: number) {

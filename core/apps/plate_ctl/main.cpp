@@ -10,6 +10,10 @@
 //
 // 두 팔의 IP는 configs/real.yaml에서 읽는다 (PC별 값은 configs/local/real.yaml, --real-config로 다른 파일).
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z다 (--poses로 다른 파일, --seat-z-l/--seat-z-r로 값을 직접 준다).
+//   plate_ctl session                     # 연결을 유지한 채 표준 입력에서 명령을 한 줄씩 받는다: status, grip, move, release, quit
+//                                         # 명령 사이에도 라이브 트윈 신호가 끊기지 않는다 (예: "grip --force 20")
+//                                         # 카메라 화면을 보내는 live_camera도 함께 켜고 끈다 (--device /dev/video4, --live-camera 0이면 켜지 않는다)
+// 연결된 동안 두 팔의 상태를 대시보드의 라이브 트윈으로도 보낸다 (--live-port 8766, 0이면 보내지 않는다. 다른 PC의 대시보드로 보내려면 --live-host <그 PC의 IP>).
 // release는 두 팔 TCP 높이가 받침 높이에서 --tol-mm(기본 1.0) 안일 때만 연다. 이 조건을 끄는 인자는 없다:
 // 판을 내려놓은 것을 확인하기 전에 열면 판이 떨어진다 (12.19에 50 mm 떨어짐).
 // 비상정지는 사람이 잡는다. 이 도구는 이상이 보이면 StopMotion을 보내지만 비상정지를 대신하지 않는다.
@@ -22,13 +26,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iostream>
+#include <iterator>
 #include <map>
+#include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "arm.hpp"
+#include "live_arms.hpp"
+#include "live_camera_process.hpp"
 #include "seat.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/io/real_config.hpp"
@@ -395,16 +405,75 @@ int Release(Arm (&arm)[2], const Args& args) {
   return 0;
 }
 
+// ---------------------------------------------------------------- session
+// 상태가 지금도 들어오는지 확인한다. SDK는 통신이 조용히 멈추면 마지막 값을 계속 돌려주는데, 오래 연결해 두면
+// 그 옛 높이를 보고 그리퍼를 열 수 있다. 멈춰 있는 팔도 관절값은 0.12초 안에 조금씩 바뀐다 (12.26 실측)
+bool Fresh(Arm (&arm)[2]) {
+  for (int a = 0; a < 2; ++a) {
+    if (!arm[a].Read()) return false;
+    std::array<double, 6> first{};
+    std::copy(std::begin(arm[a].state.jt_cur_pos), std::end(arm[a].state.jt_cur_pos), first.begin());
+    if (!WaitFor(arm[a], 1.0, [&](const Arm& r) { return !std::equal(first.begin(), first.end(), std::begin(r.state.jt_cur_pos)); })) return false;
+  }
+  return Refresh(arm);
+}
+
+// 명령 하나가 실패해도 연결은 유지한다. 입력이 끝나거나 quit이면 끝난다. 팔의 상태를 확인하지 못하면 명령하지 않는다.
+// base는 session을 켤 때 준 인자(--poses 등)이고, 줄마다 준 인자가 우선한다
+int Session(Arm (&arm)[2], const Args& base) {
+  std::printf("연결됨. 명령: status, grip, move --dz-mm N, release, quit\n");
+  std::fflush(stdout);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    std::istringstream words(line);
+    std::vector<std::string> parts{"plate_ctl"};
+    for (std::string word; words >> word;) parts.push_back(word);
+    if (parts.size() < 2) continue;
+    const std::string mode = parts[1];
+    if (mode == "quit") break;
+    int rc = 2;
+    try {
+      std::vector<char*> argv;
+      for (std::string& part : parts) argv.push_back(part.data());
+      Args args = ParseArgs(static_cast<int>(argv.size()), argv.data());
+      args.insert(base.begin(), base.end());
+      if (mode != "status" && mode != "grip" && mode != "move" && mode != "release") throw std::invalid_argument("명령은 status, grip, move, release, quit");
+      if (!Fresh(arm)) throw std::runtime_error("팔의 상태가 새로 들어오지 않습니다. 명령하지 않았습니다. 다시 연결하세요");
+      if (mode == "status") {
+        PrintStatus(arm, nullptr);
+        rc = 0;
+      } else {
+        rc = mode == "grip" ? Grip(arm, args) : mode == "move" ? Move(arm, args) : Release(arm, args);
+      }
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "오류: %s\n", e.what());
+    }
+    std::fflush(stderr);
+    std::printf("[%s 종료 코드 %d]\n", mode.c_str(), rc);
+    std::fflush(stdout);
+  }
+  std::printf("연결을 끊습니다\n");
+  return 0;
+}
+
 int Run(int argc, char** argv) {
-  if (argc < 2) throw std::invalid_argument("사용법: plate_ctl status|grip|move|release [--인자 값]");
+  if (argc < 2) throw std::invalid_argument("사용법: plate_ctl status|grip|move|release|session [--인자 값]");
   const std::string mode = argv[1];
   const Args args = ParseArgs(argc, argv);
   g_ip = twintilt::io::LoadFr5Network(Get(args, "real-config", twintilt::io::DefaultRealConfigPath())).ip;
-  if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose");
+  if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose" && mode != "session") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose, session");
+  const int live_port = std::stoi(Get(args, "live-port", std::to_string(twintilt::real::LiveSender::kDefaultPort)));
+  const std::string live_host = Get(args, "live-host", twintilt::real::LiveSender::kDefaultHost);
+  // 연결을 유지하는 session에서만 켠다. run_real을 켜기 전에 quit으로 끝내면 카메라도 놓는다
+  std::optional<plate_ctl::LiveCameraProcess> live_camera;
+  if (mode == "session" && live_port != 0 && Get(args, "live-camera", "1") != "0") {
+    live_camera.emplace(std::vector<std::string>{"--host", live_host, "--port", std::to_string(live_port), "--device", Get(args, "device", "/dev/video4"), "--vision", Get(args, "vision", "configs/vision.yaml")});
+  }
   // FRRobot 소멸자는 RPC가 띄운 상태 수신 스레드를 멈추지 않고 메모리만 해제한다. 스레드가 해제된 메모리를 계속 써서 비정상 종료하거나 출력이 깨진다 (12.26, TS-CONTROL-02).
   // 정적 저장소에 두어 소멸자를 부르지 않는다 (main이 _Exit로 끝낸다. run_real과 같음)
   static Arm arm[2];
   Connect(arm);
+  const tilt_speed::LivePublisher live(arm, "plate_ctl " + mode, live_port, live_host);
   if (mode == "status") {
     std::array<double, 2> seat{};
     bool has_seat = true;
@@ -417,6 +486,7 @@ int Run(int argc, char** argv) {
   if (mode == "knots") return WriteKnots(arm, args);
   if (mode == "start") return GoStart(arm, args);
   if (mode == "pose") return PrintPose(arm, args);
+  if (mode == "session") return Session(arm, args);
   return Release(arm, args);
 }
 

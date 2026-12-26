@@ -4,7 +4,7 @@ import { Legend } from '../Legend';
 import { LineChart } from '../LineChart';
 import { Panel } from '../Panel';
 
-export function TiltHistoryPanel({ history }: { history: Tilt[] }) {
+export function TiltHistoryPanel({ history, current = true }: { history: Tilt[]; /** 끝이 지금 값인지. 신호가 끊겼으면 false */ current?: boolean }) {
   const series = (axis: keyof Tilt, kind: string) => ({
     key: axis,
     kind,
@@ -32,7 +32,7 @@ export function TiltHistoryPanel({ history }: { history: Tilt[] }) {
           { value: 0, label: '0' },
           { value: -TILT_LIMIT_DEG, label: `−${TILT_LIMIT_DEG}`, kind: 'limit' },
         ]}
-        xTicks={[{ value: -HISTORY_WINDOW_S, label: '−10 s' }, { value: -5, label: '−5 s' }, { value: 0, label: '지금' }]}
+        xTicks={[{ value: -HISTORY_WINDOW_S, label: '−10 s' }, { value: -5, label: '−5 s' }, { value: 0, label: current ? '지금' : '끊김' }]}
         series={[series('roll', 'violet'), series('pitch', 'accent')]}
       />
     </Panel>

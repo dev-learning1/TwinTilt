@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import type { MujocoState } from '../../domain/mujoco';
-import type { CameraKey } from '../../domain/OrbitCamera';
+import { CAMERA_PRESETS, LIVE_PRESETS, type CameraKey } from '../../domain/OrbitCamera';
 import { useOrbitCamera } from '../../hooks/useOrbitCamera';
 import { MujocoStream } from '../live/MujocoStream';
 import { ViewportFrame, type Notice } from './ViewportFrame';
@@ -12,6 +12,8 @@ interface MujocoViewportProps {
   online: boolean;
   error: string | null;
   initialCamera: CameraKey;
+  /** 그리퍼를 크게 보는 시점 버튼을 더한다 */
+  gripViews?: boolean;
   /** 위 줄 오른쪽 */
   readouts: ReactNode;
   /** 아래 줄 왼쪽: 무엇을 보여 주는 화면인지 */
@@ -23,20 +25,21 @@ interface MujocoViewportProps {
 }
 
 /** MuJoCo 영상 화면. 시점 버튼·드래그·휠 값을 브리지의 카메라에 보낸다. */
-export function MujocoViewport({ url, state, online, error, initialCamera, readouts, note, armsNote, notice = null }: MujocoViewportProps) {
+export function MujocoViewport({ url, state, online, error, initialCamera, gripViews = false, readouts, note, armsNote, notice = null }: MujocoViewportProps) {
   const orbit = useOrbitCamera(initialCamera);
   const { camera } = orbit;
-  const { tilt, spin, zoom } = camera;
+  const { tilt, spin, zoom, target } = camera;
 
   useEffect(() => {
-    if (online) void fetch(`${url}/camera?tilt=${tilt}&spin=${spin}&zoom=${zoom}`).catch(() => {});
-  }, [url, online, state.instance, tilt, spin, zoom]);
+    if (online) void fetch(`${url}/camera?tilt=${tilt}&spin=${spin}&zoom=${zoom}&target=${target}`).catch(() => {});
+  }, [url, online, state.instance, tilt, spin, zoom, target]);
 
   return (
     <ViewportFrame
       label="MuJoCo 화면"
       className="mujoco"
       orbit={orbit}
+      cameras={gripViews ? LIVE_PRESETS : CAMERA_PRESETS}
       readouts={readouts}
       footer={
         <>

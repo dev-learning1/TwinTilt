@@ -16,6 +16,9 @@ TILT_COLUMNS = ["imu_pitch_f", "imu_roll_f"]
 BALL_COLUMNS = ["ball_est_x", "ball_est_y", "ball_est_vx", "ball_est_vy"]
 COLUMNS = ["t", *JOINT_COLUMNS[0], *JOINT_COLUMNS[1], *TILT_COLUMNS, *BALL_COLUMNS]
 FRAME_COLUMN = "ball_frame"
+AGE_COLUMN = "ball_since_meas"
+# 추정은 공을 놓친 뒤에도 마지막 속도로 나아간다. 이보다 오래 재지 못했으면 안 보이는 것으로 본다
+MAX_BALL_AGE_SEC = 0.1
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,7 @@ class Sample:
     tilt_rad: np.ndarray  # (2,) IMU pitch, roll
     ball_mm: np.ndarray  # (2,) 카메라로 추정한 공 위치 (판 좌표)
     ball_vel_mmps: np.ndarray  # (2,)
+    ball_seen: bool  # False면 공은 마지막으로 본 값이다
 
 
 class Recording:
@@ -87,13 +91,16 @@ class Recording:
             ]
             if missing:
                 raise ValueError(f"{path}: 열이 없습니다 {missing}")
-            names = [*COLUMNS, FRAME_COLUMN]
+            names = [*COLUMNS, FRAME_COLUMN, AGE_COLUMN]
             rows = [[float(row.get(name) or "nan") for name in names] for row in reader]
         if not rows:
             raise ValueError(f"{path}: 기록이 비어 있습니다")
         values = np.array(rows)
+        values, age = values[:, :-1], values[:, -1]
+        values[age > MAX_BALL_AGE_SEC, 15:19] = np.nan
+        self._ball_seen = np.isfinite(values[:, 15:17]).all(axis=1)
         # 공은 가려지면 추정이 끊길 수 있다. 그동안은 마지막 위치에 둔다
-        for column in range(len(COLUMNS) - len(BALL_COLUMNS), len(names)):
+        for column in range(len(COLUMNS) - len(BALL_COLUMNS), values.shape[1]):
             _hold_last(values[:, column])
         if not np.isfinite(values).all():
             raise ValueError(f"{path}: 관절이나 IMU 값이 빈 행이 있습니다")
@@ -114,7 +121,13 @@ class Recording:
 
     def at(self, t: float) -> Sample:
         i = int(self._index(t))
-        return Sample(self._joints[i], self._tilt[i], self._ball[i], self._velocity[i])
+        return Sample(
+            self._joints[i],
+            self._tilt[i],
+            self._ball[i],
+            self._velocity[i],
+            bool(self._ball_seen[i]),
+        )
 
     def camera_frame(self, t: float) -> int:
         """t에 공 위치를 구한 카메라 프레임의 번호."""

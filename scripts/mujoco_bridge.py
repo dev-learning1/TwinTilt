@@ -14,7 +14,7 @@
 라이브 트윈: 로봇 쪽 프로그램이 보내는 관절각·그리퍼·기울기·공 위치를 그대로 그린다
 (메시지 형식은 twintilt/sim/live_twin.py). 신호가 없으면 마지막 모습에서 멈춘다.
 
-- /view.mjpg  FR5 두 팔과 판 (시점은 /camera?tilt=&spin=&zoom=)
+- /view.mjpg  FR5 두 팔과 판 (시점은 /camera?tilt=&spin=&zoom=&target=board|grip_l|grip_r)
 - /top.mjpg   판을 위에서 본 화면
 - /real.mjpg  그때 찍은 실제 카메라 영상 (기록 재생에서 영상이 있는 판만)
 - /state      판 기울기, 공 위치, 관절각 (JSON)
@@ -45,8 +45,8 @@ import numpy as np
 from twintilt.envs.env_multi import AGENTS
 from twintilt.rl.playback import PolicyEpisodes, find_checkpoint
 from twintilt.sim.fr5_mirror import DualArmMirror, RealArmMirror
-from twintilt.sim.fr5_render import MirrorRenderer
-from twintilt.sim.live_twin import LIVE_PORT, LiveMirror, LiveReceiver
+from twintilt.sim.fr5_render import CAMERA_TARGETS, MirrorRenderer
+from twintilt.sim.live_twin import LIVE_PORT, LiveMirror, LiveReceiver, LiveSample
 from twintilt.sim.maze_gen import REAL_MAZE
 from twintilt.sim.maze_model import REPO_ROOT, ball_pos_board_m, load_maze
 from twintilt.sim.real_replay import ReplayPlayer, find_episodes
@@ -155,11 +155,12 @@ class ReplaySource:
         self.images = {"real": photo} if photo else {}
         x, y = (float(value) for value in sample.ball_mm)
         vx, vy = (float(value) for value in sample.ball_vel_mmps)
-        self.mirror.update(
-            sample.joints_rad,
-            sample.tilt_rad,
-            (x / 1000, y / 1000, self.maze.ball_radius_m),
-        )
+        drop, measured = self.mirror.drop, sample.ball_mm / 1000
+        drawn = drop.update(t, measured if sample.ball_seen else None)
+        self.mirror.show_ball(drawn is not None or not drop.dropped)
+        if drawn is None:  # 가려진 공은 마지막 위치에 둔다
+            drawn = np.array([*measured, self.maze.ball_radius_m])
+        self.mirror.update(sample.joints_rad, sample.tilt_rad, drawn)
         ball = {"x": x, "y": y}
         return {
             "t": t,
@@ -193,12 +194,13 @@ class LiveSource:
 
     period = 0.05
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, allow_from: str | None = None) -> None:
         """
         Raises:
             OSError: 포트를 다른 브리지가 쓰고 있을 때.
+            ValueError: allow_from이 IPv4 주소가 아닐 때.
         """
-        self.receiver = LiveReceiver(port)
+        self.receiver = LiveReceiver(port, allow_from)
         self.name = f"udp:{self.receiver.port}"
         self.mirror = LiveMirror(load_maze(REAL_MAZE))
         self.images: dict[str, bytes] = {}
@@ -211,9 +213,13 @@ class LiveSource:
     def step(self) -> dict:
         self.t += self.period
         mirror, sample = self.mirror, self.receiver.latest()
+        photo = self.receiver.latest_photo()
+        self.images = {"real": photo} if photo else {}
         if sample:
             mirror.apply(sample)
             self.history.append(_tilt(mirror.tilt_rad))
+        else:
+            mirror.signal_lost()
         seen = sample is not None and sample.ball_mm is not None
         x, y = map(float, sample.ball_mm) if seen else (0.0, 0.0)
         vx, vy = map(float, sample.ball_vel_mmps) if seen else (0.0, 0.0)
@@ -235,12 +241,22 @@ class LiveSource:
                 "connected": sample is not None,
                 "arms": sample is not None and sample.joints_rad is not None,
                 "held": mirror.held,
+                "grippers": _grippers(sample),
                 "ballSeen": seen,
+                "camera": photo is not None,
                 "tiltFrom": "imu" if imu else "joints",
                 "running": sample is not None and sample.episode_sec is not None,
                 "error": self.receiver.last_error,
             },
         }
+
+
+def _grippers(sample: LiveSample | None) -> dict[str, dict] | None:
+    """대시보드의 L, R → 열린 정도 [%]와 물었는지."""
+    if sample is None or sample.gripper_pct is None:
+        return None
+    pairs = zip(("L", "R"), sample.gripper_pct, sample.holding, strict=True)
+    return {side: {"pct": float(pct), "held": held} for side, pct, held in pairs}
 
 
 def _tilt(tilt_rad: np.ndarray) -> dict[str, float]:
@@ -262,6 +278,7 @@ class Frames:
         self.images: dict[str, bytes] = {}
         self.state: dict = {}
         self.camera = {"tilt": 52.0, "spin": -28.0, "zoom": 0.78}
+        self.target = "board"
         self.last_request = time.monotonic()
 
     def publish(self, images: dict[str, bytes], state: dict) -> None:
@@ -290,7 +307,9 @@ def simulate(source: PolicySource | ReplaySource | LiveSource, frames: Frames) -
             next_tick = time.monotonic()
             continue
         state = {"instance": instance, **source.step()}
-        frames.publish(renderer.render(frames.camera) | source.images, state)
+        frames.publish(
+            renderer.render(frames.camera, frames.target) | source.images, state
+        )
         next_tick += source.period
         delay = next_tick - time.monotonic()
         if delay > 0:
@@ -335,10 +354,12 @@ def make_handler(
                 values = {key: float(query[key][0]) for key in frames.camera}
             except (KeyError, ValueError):
                 values = None
-            if values is None or not all(map(math.isfinite, values.values())):
+            target = query.get("target", ["board"])[0]
+            finite = values is not None and all(map(math.isfinite, values.values()))
+            if not finite or target not in CAMERA_TARGETS:
                 self.send_error(400)
                 return
-            frames.camera = values
+            frames.camera, frames.target = values, target
             self._send("text/plain", b"ok")
 
         def _control(self, query: dict[str, list[str]]) -> None:
@@ -395,6 +416,11 @@ def main() -> None:
         help=f"정책 대신 실물의 지금 상태를 이 UDP 포트에서 받는다 (기본 {LIVE_PORT})",
     )
     parser.add_argument(
+        "--live-from",
+        default=os.environ.get("TWINTILT_LIVE_FROM") or None,
+        help="--live에서 신호를 받을 다른 PC의 IP. 기본: TWINTILT_LIVE_FROM, 없으면 이 PC에서만",
+    )
+    parser.add_argument(
         "--replay",
         type=Path,
         help="정책 대신 재생할 실물 기록 폴더 (captures/run_real)",
@@ -406,7 +432,7 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.live is not None:
-            source = LiveSource(args.live)
+            source = LiveSource(args.live, args.live_from)
         elif args.replay:
             source = ReplaySource(args.replay)
         else:

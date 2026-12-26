@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
 #include <optional>
 #include <string>
@@ -72,6 +73,9 @@ class BoardTiltCamera {
   // 프레임마다 recorder에 넘긴다 (공 검출 위치 포함). nullptr이면 멈춘다. 다른 스레드에서 불러도 된다.
   // 끝낼 때 nullptr로 바꾼 뒤 recorder를 없애면 남은 프레임을 다 쓰고 닫는다
   void SetRecorder(std::shared_ptr<FrameRecorder> recorder);
+  // 앞에서 부탁한 프레임을 돌려주고 다음 프레임을 부탁한다. 아직 없으면 빈 Mat (화면 표시용).
+  // 부탁받은 프레임만 복사하므로 부르지 않으면 카메라 스레드에 일이 늘지 않는다. 한 스레드에서만 부른다
+  cv::Mat TakeFrame();
 
  private:
   void Run();
@@ -89,6 +93,8 @@ class BoardTiltCamera {
   std::optional<BallDetection> last_detection_;
   bool last_measured_ = false;
   std::shared_ptr<FrameRecorder> recorder_;  // mutex_로 보호
+  std::atomic<bool> frame_wanted_{false};
+  cv::Mat taken_frame_;  // mutex_로 보호
   const int reference_frames_;
   Eigen::Matrix3d r0_ = Eigen::Matrix3d::Identity();
   std::atomic<bool> stop_{false};

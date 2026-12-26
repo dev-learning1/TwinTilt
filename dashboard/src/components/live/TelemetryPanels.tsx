@@ -6,12 +6,12 @@ import { ProgressBar } from '../ProgressBar';
 import { BigValue, StatGrid } from '../Values';
 import { TiltGauge } from './TiltGauge';
 
-export function TiltPanel({ frame, note }: { frame: TwinFrame; note?: string }) {
+export function TiltPanel({ frame, known, note }: { frame: TwinFrame; known: boolean; note?: string }) {
   return (
     <Panel title="판 기울기" aside={`${note ? `${note} · ` : ''}안전 한계 ±${TILT_LIMIT_DEG}°`}>
       <div className="grid-2">
-        <TiltGauge label="Pitch" tone="accent" deg={frame.pitch} />
-        <TiltGauge label="Roll" tone="violet" deg={frame.roll} />
+        <TiltGauge label="Pitch" tone="accent" deg={known ? frame.pitch : null} />
+        <TiltGauge label="Roll" tone="violet" deg={known ? frame.roll : null} />
       </div>
     </Panel>
   );

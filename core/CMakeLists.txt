@@ -16,7 +16,8 @@ endif()
 # 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp),
 # 기울기 시험 프로필(control/tilt_profile.cpp), CSV 기록기(io/csv_log.cpp),
 # OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp),
-# 실제 로봇 에피소드 판정(real/episode_judge.cpp)과 관절 토크 한계(real/torque_guard.cpp)
+# 실제 로봇 에피소드 판정(real/episode_judge.cpp)과 관절 토크 한계(real/torque_guard.cpp),
+# 대시보드의 라이브 트윈으로 보내는 신호(real/live_message.cpp)
 add_library(twintilt_core_cpp STATIC
   src/version.cpp
   src/obs/obs_builder.cpp
@@ -32,6 +33,7 @@ add_library(twintilt_core_cpp STATIC
   src/vision/pinhole_board_projection.cpp
   src/real/episode_judge.cpp
   src/real/torque_guard.cpp
+  src/real/live_message.cpp
 )
 target_include_directories(twintilt_core_cpp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(twintilt_core_cpp
@@ -59,7 +61,7 @@ if(TWINTILT_BUILD_VISION)
 endif()
 
 # ArUco 판 자세 추정. OpenCV의 aruco(contrib)와 yaml-cpp가 필요하다
-find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio)
+find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio imgcodecs)
 set(_board_pose_default ${OpenCV_FOUND})
 find_package(yaml-cpp QUIET)
 if(NOT yaml-cpp_FOUND OR NOT TWINTILT_BUILD_VISION)
@@ -81,7 +83,7 @@ if(TWINTILT_BUILD_BOARD_POSE)
   if(NOT TWINTILT_BUILD_VISION)
     message(FATAL_ERROR "TWINTILT_BUILD_BOARD_POSE에는 TWINTILT_BUILD_VISION이 필요합니다")
   endif()
-  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio)
+  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio imgcodecs)
   find_package(yaml-cpp REQUIRED)
   add_library(twintilt_board_pose STATIC
     src/vision/board_pose.cpp
@@ -90,11 +92,12 @@ if(TWINTILT_BUILD_BOARD_POSE)
     src/vision/camera_settings.cpp
     src/vision/vision_config.cpp
     src/vision/frame_recorder.cpp
+    src/vision/live_photo.cpp
   )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
     PUBLIC twintilt_core_cpp twintilt_vision opencv_core opencv_aruco opencv_videoio
-    PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
+    PRIVATE opencv_imgproc opencv_imgcodecs opencv_calib3d yaml-cpp twintilt_warnings
   )
 endif()
 
