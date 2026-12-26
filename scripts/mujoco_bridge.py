@@ -155,11 +155,12 @@ class ReplaySource:
         self.images = {"real": photo} if photo else {}
         x, y = (float(value) for value in sample.ball_mm)
         vx, vy = (float(value) for value in sample.ball_vel_mmps)
-        self.mirror.update(
-            sample.joints_rad,
-            sample.tilt_rad,
-            (x / 1000, y / 1000, self.maze.ball_radius_m),
-        )
+        drop, measured = self.mirror.drop, sample.ball_mm / 1000
+        drawn = drop.update(t, measured if sample.ball_seen else None)
+        self.mirror.show_ball(drawn is not None or not drop.dropped)
+        if drawn is None:  # 가려진 공은 마지막 위치에 둔다
+            drawn = np.array([*measured, self.maze.ball_radius_m])
+        self.mirror.update(sample.joints_rad, sample.tilt_rad, drawn)
         ball = {"x": x, "y": y}
         return {
             "t": t,

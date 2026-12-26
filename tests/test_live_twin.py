@@ -13,6 +13,8 @@ import pytest
 from PIL import Image
 
 from twintilt.sim import live_twin
+from twintilt.sim.exit_drop import ExitDrop
+from twintilt.sim.fr5_mirror import push_ball_off_walls
 from twintilt.sim.fr5_render import MirrorRenderer
 from twintilt.sim.live_twin import (
     SEAT_JOINTS_DEG,
@@ -72,14 +74,22 @@ def test_board_follows_the_hands_only_while_held(maze, imu):
     board, ball = mirror.data.body("board"), mirror.data.body("ball")
     local = board.xmat.reshape(3, 3).T @ (ball.xpos - board.xpos)
     expected = demo.message(9.0)["ball"]
-    np.testing.assert_allclose(
-        local[:2] * 1000, (expected["x"], expected["y"]), atol=1e-6
-    )
+    measured = np.array((expected["x"], expected["y"])) / 1000
+    np.testing.assert_allclose(local[:2], push_ball_off_walls(maze, measured))
     assert mirror.model.geom("ball").rgba[3] == 1
     # 내려놓고 물러난다: 판은 놓은 자리에 남는다
     np.testing.assert_allclose(_play(mirror, demo, 9.1, 21.5), seat, atol=1e-4)
     assert not mirror.held and min(_touching(mirror)) > 0.05
     assert mirror.model.geom("ball").rgba[3] == 0
+
+
+def test_ball_is_drawn_touching_the_walls_not_inside_them(maze):
+    # 2026-12-26 실물: 왼쪽 외벽과 "15 가로" 벽에 붙은 공이 두 벽에 3~4 mm 파고든 자리로 측정됐다
+    x, y = push_ball_off_walls(maze, np.array((-0.1330, -0.0722)))
+    assert x == pytest.approx(-0.150 + maze.ball_radius_m)
+    assert y == pytest.approx(-0.0678, abs=2e-4)
+    free = np.array(maze.start_m)
+    np.testing.assert_array_equal(push_ball_off_walls(maze, free), free)
 
 
 def _finger_gaps(mirror):
@@ -268,3 +278,32 @@ def test_ball_from_the_camera_program_joins_the_arm_message():
         send(source="plate_ctl session")
         assert receiver.latest().ball_mm is None
     receiver.close()
+
+
+def _drop_path(maze, path):
+    """(위치 [m] 또는 None)을 0.05초 간격으로 넣고 그릴 자리를 모은다."""
+    drop = ExitDrop(maze)
+    return drop, [
+        drop.update(0.05 * i, None if p is None else np.array(p))
+        for i, p in enumerate(path)
+    ]
+
+
+def test_ball_falls_through_the_exit_and_comes_back_when_placed_again(maze):
+    exit_m, start_m = maze.exit_m, maze.start_m
+    # 출구에 머문다: 0.2초 뒤 떨어져 사라지고, 공을 다시 놓으면 보인다
+    drop, drawn = _drop_path(maze, [start_m, *[exit_m] * 14, None, start_m])
+    heights = [None if p is None else p[2] for p in drawn]
+    assert heights[:6] == [maze.ball_radius_m] * 6
+    assert heights[8] < heights[6] <= maze.ball_radius_m
+    assert heights[14] is None and heights[15] is None
+    assert heights[16] == maze.ball_radius_m and not drop.dropped
+    # 출구 근처에서 안 보이게 되면 바로 떨어진다. 다른 곳에서 안 보이면 숨기기만 한다
+    near = (exit_m[0] + 0.02, exit_m[1])
+    drop, drawn = _drop_path(maze, [near, None, None])
+    assert drop.dropped and drawn[2][2] < maze.ball_radius_m
+    drop, drawn = _drop_path(maze, [start_m, None])
+    assert not drop.dropped and drawn[1] is None
+    # 출구를 빠르게 지나가면 떨어지지 않는다
+    crossing = [(exit_m[0] + x, exit_m[1]) for x in (0.05, 0.02, -0.01, 0.03, 0.06)]
+    assert not _drop_path(maze, crossing)[0].dropped

@@ -13,6 +13,7 @@ import mujoco
 import numpy as np
 import twintilt_core
 
+from twintilt.sim.exit_drop import ExitDrop
 from twintilt.sim.fr5_model import ARMS, build_dual_spec
 from twintilt.sim.maze_model import BOARD_BODY, REPO_ROOT, Maze
 from twintilt.sim.mirror_theme import add_theme_assets, apply_theme
@@ -237,6 +238,31 @@ def real_mounts(maze: Maze) -> dict[str, np.ndarray]:
     return mounts
 
 
+def push_ball_off_walls(maze: Maze, ball_m: np.ndarray) -> np.ndarray:
+    """벽에 파고든 공을 벽 면에 닿는 가장 가까운 자리로 옮긴다. 판 좌표 (2,) [m].
+
+    카메라로 잰 공 위치는 벽 쪽으로 몇 mm 벗어날 수 있어 (12.20, 12.26 실측 최대 약 4 mm) 그대로 그리면
+    벽을 뚫고 보인다. 화면에 그릴 때만 쓴다: 표시하는 좌표와 정책이 받는 값은 잰 그대로다.
+    """
+    gap = maze.ball_radius_m + maze.wall_thickness_m / 2
+    limit = np.array(maze.board_size_m) / 2 - maze.ball_radius_m
+    walls = np.array(maze.walls_m).reshape(-1, 2, 2)
+    ball = np.array(ball_m, dtype=float)
+    for _ in range(20):  # 두 벽 사이의 구석에서는 번갈아 밀어 수렴한다
+        before = ball.copy()
+        for start, end in walls:
+            along = end - start
+            t = np.clip((ball - start) @ along / (along @ along), 0.0, 1.0)
+            away = ball - (start + t * along)
+            distance = np.linalg.norm(away)
+            if 1e-9 < distance < gap:
+                ball += away * (gap / distance - 1.0)
+        ball = np.clip(ball, -limit, limit)
+        if np.abs(ball - before).max() < 1e-6:
+            break
+    return ball
+
+
 class RealArmMirror(_Mirror):
     """실물에서 잰 관절각·판 기울기·공 위치를 그대로 그린다.
 
@@ -250,12 +276,25 @@ class RealArmMirror(_Mirror):
     view_distance_m = 1.7
 
     def __init__(self, maze: Maze) -> None:
+        self._maze = maze
         self._mounts = real_mounts(maze)
         super().__init__(build_mirror_model(maze, self._mounts))
         self._ik = twintilt_core.IkController(twintilt_core.IkControllerConfig.real())
+        self.drop = ExitDrop(maze)
+        self._ball_rgba = self.model.geom("ball").rgba  # 모델을 가리키는 배열
         grips = [self.model.site(f"grip_{side}").pos for side in ("l", "r")]
         # 두 손(TCP)의 가운데. 판 좌표
         self._grip_center = np.mean(grips, axis=0) - (0, 0, REAL_TCP_BELOW_GRIP_M)
+
+    def _place(
+        self,
+        joints_rad: np.ndarray,
+        position: np.ndarray,
+        rotation: np.ndarray,
+        ball_board_m: tuple[float, float, float],
+    ) -> None:
+        x, y = push_ball_off_walls(self._maze, ball_board_m[:2])
+        super()._place(joints_rad, position, rotation, (x, y, ball_board_m[2]))
 
     def hand_positions(self, joints_rad: np.ndarray) -> np.ndarray:
         """(2,6) 관절각 → (2,3) 월드에서 본 두 손 위치 [m]."""
@@ -265,6 +304,9 @@ class RealArmMirror(_Mirror):
                 for arm, angles in zip(ARMS, joints_rad, strict=True)
             ]
         )
+
+    def show_ball(self, visible: bool) -> None:
+        self._ball_rgba[3] = 1.0 if visible else 0.0
 
     def update(
         self,

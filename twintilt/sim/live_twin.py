@@ -184,8 +184,6 @@ class LiveMirror(RealArmMirror):
             for arm in ("arm_l", "arm_r")
         ]
         self._finger_stroke = self.model.joint("arm_l_finger_left").range[1]
-        self._ball_rgba = self.model.geom("ball").rgba  # 모델을 가리키는 배열
-        self._radius = maze.ball_radius_m
         self.held = False
         status, level = self._ik.solve(np.zeros(2), np.radians(REAL_LEVEL_JOINTS_DEG))
         if status != "ok":
@@ -206,7 +204,8 @@ class LiveMirror(RealArmMirror):
         x, y, z = self._board[1][:, 2]
         return np.array([math.atan2(x, z), math.asin(np.clip(y, -1.0, 1.0))])
 
-    def apply(self, sample: LiveSample) -> None:
+    def apply(self, sample: LiveSample, now: float | None = None) -> None:
+        """now는 공이 출구로 빠지는 모습을 그릴 때 쓰는 시각 [s]. 없으면 지금."""
         if sample.joints_rad is not None:
             self.joints_rad = sample.joints_rad
         if sample.gripper_pct is not None:
@@ -225,7 +224,8 @@ class LiveMirror(RealArmMirror):
         elif sample.joints_rad is not None and not self._board_known:
             self._board = (self.seat, np.eye(3))
         self._board_known |= sample.joints_rad is not None
-        self._draw(sample.ball_mm)
+        ball = None if sample.ball_mm is None else sample.ball_mm / 1000
+        self._draw(self.drop.update(time.monotonic() if now is None else now, ball))
 
     def signal_lost(self) -> None:
         """신호가 끊겼다. 그동안 판을 옮겼을 수 있으므로, 다시 들어오면 판의 자리를 새로 정한다."""
@@ -236,9 +236,10 @@ class LiveMirror(RealArmMirror):
         self.data.qpos[self._finger_qadr] = (closed * self._finger_stroke)[:, None]
 
     def _draw(self, ball: np.ndarray | None) -> None:
-        self._ball_rgba[3] = 0.0 if ball is None else 1.0
-        x, y = (0.0, 0.0) if ball is None else ball / 1000
-        self._place(self.joints_rad, *self._board, (x, y, self._radius))
+        self.show_ball(ball is not None)
+        self._place(
+            self.joints_rad, *self._board, np.zeros(3) if ball is None else ball
+        )
 
     def _hand_rotations(self, joints_rad: np.ndarray) -> list[np.ndarray]:
         return [

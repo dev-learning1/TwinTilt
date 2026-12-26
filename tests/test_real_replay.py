@@ -73,6 +73,12 @@ def test_lost_ball_stays_but_missing_joints_are_rejected(tmp_path):
     ball[50:80] = np.nan
     path = _write_run(tmp_path, "ball", ball_est_x=ball) / "ep001_cycles.csv"
     assert Recording(path).at(0.6).ball_mm[0] == pytest.approx(ball[49])
+    # 놓친 뒤의 예측(마지막 속도로 나아간 값)은 쓰지 않는다
+    age = np.where(np.arange(126) < 50, 0.01, 0.2)
+    path = _write_run(tmp_path, "age", ball_since_meas=age) / "ep001_cycles.csv"
+    recording = Recording(path)
+    assert recording.at(0.3).ball_seen and not recording.at(0.9).ball_seen
+    assert recording.at(0.9).ball_mm[0] == pytest.approx(49 / 125 * 100)
     joint = np.zeros(126)
     joint[3] = np.nan
     path = _write_run(tmp_path, "joint", measL1=joint) / "ep001_cycles.csv"
@@ -149,12 +155,12 @@ def test_real_mirror_puts_both_hands_on_the_board():
     left, right = mirror.hand_positions(joints)
     assert np.linalg.norm(right - left) == pytest.approx(0.343, abs=0.003)
     tilt = np.radians((0.0, -3.0))
-    mirror.update(joints, tilt, (0.05, -0.03, 0.02))
+    mirror.update(joints, tilt, (0.03, -0.065, 0.02))
     board = mirror.data.body("board")
     rotation = board.xmat.reshape(3, 3)
     np.testing.assert_allclose(rotation, twintilt_core.board_rotation(tilt), atol=1e-6)
     ball = rotation.T @ (mirror.data.body("ball").xpos - board.xpos)
-    np.testing.assert_allclose(ball, (0.05, -0.03, 0.02), atol=1e-6)
+    np.testing.assert_allclose(ball, (0.03, -0.065, 0.02), atol=1e-6)
     for arm, side in (("arm_l", "l"), ("arm_r", "r")):
         grasp = mirror.data.site(f"{arm}_grasp").xpos
         gap = grasp - mirror.data.site(f"grip_{side}").xpos
