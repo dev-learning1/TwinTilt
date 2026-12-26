@@ -24,6 +24,7 @@ class PpoConfig:
     gamma: float = 0.99
     gae_lambda: float = 0.95
     ent_coef: float = 0.005
+    action_bound_coef: float = 0.1
     vf_coef: float = 0.5
     max_grad_norm: float = 0.5
     hidden_sizes: tuple[int, ...] = (64, 64)
@@ -58,6 +59,10 @@ class PpoConfig:
         for name in positive:
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name}은 양수여야 합니다: {getattr(self, name)}")
+        if self.action_bound_coef < 0:
+            raise ValueError(
+                f"action_bound_coef는 0 이상이어야 합니다: {self.action_bound_coef}"
+            )
         if self.select_seed_offset < 0:
             raise ValueError(
                 f"select_seed_offset은 0 이상이어야 합니다: {self.select_seed_offset}"

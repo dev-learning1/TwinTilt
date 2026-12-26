@@ -12,6 +12,7 @@ clip_range: 0.2
 gamma: 0.99
 gae_lambda: 0.95
 ent_coef: 0.005             # 엔트로피 보너스. MAPPO와 같은 값 (E-02 9절, 12.21 합의)
+action_bound_coef: 0.1      # 행동 평균이 ±1을 넘은 만큼의 제곱에 곱하는 감점. 0이면 끔. MAPPO와 같은 식과 값 (12.23 합의)
 vf_coef: 0.5
 max_grad_norm: 0.5
 hidden_sizes: [64, 64]      # tanh, actor와 critic 따로

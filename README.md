@@ -13,6 +13,32 @@ FAIRINO FR5 매니퓰레이터 2대가 미로판의 왼쪽·오른쪽 손잡이�
 
 ![미로판 실물 사진(실측 벽 길이)](docs/maze_board.jpg)
 
+## 결과
+
+MuJoCo에서만 학습한 정책을 실물에서 추가 학습 없이 실행해, **PPO와 MAPPO 모두 100회 중 100회** 출구에 도달했습니다 (2026.12.26, 기준 70%).
+
+| 실물 100회 | PPO (시드 1) | MAPPO (시드 0) |
+| --- | --- | --- |
+| 성공 | **100/100** | **100/100** |
+| 도달 시간 평균 | 10.93초 | 10.46초 |
+| 목표 기울기 변화량 | 7.11 °/s | 5.76 °/s |
+
+![실물 100회의 도달 시간 분포, 목표 기울기 변화량, 시작 roll](analysis/figures/gate3_real.png)
+
+| 시뮬레이션 성공률 (시드 6개 평균, 랜덤화 켬) | PPO | MAPPO |
+| --- | --- | --- |
+| 실제 미로 | 100% | 100% |
+| 처음 보는 무작위 미로 | 97.0% | 96.0% |
+
+읽을 때 주의할 점:
+
+- 실물은 미로 하나, 출발 위치 하나에서 정책마다 시드 하나로 시험했습니다. 알고리즘 일반의 비교가 아닙니다
+- MAPPO는 손실을 두 팔로 평균 내서 행동 평균 감점이 PPO의 약 2배로 걸립니다. 판 움직임 차이를 방식의 효과라고만 말할 수 없습니다
+- 실물 시험에서 그리퍼 안 판 밀림(roll)이 PPO 묶음에서 더 빨랐습니다
+- 시뮬레이션에서 직접 조정한 PID 경로 추종 제어기도 이 과제를 풀었습니다(처음 보는 미로 100%). 강화학습 정책이 나았던 점은 도달 속도입니다. PID 코드는 아직 저장소에 없고, 실물에서는 시험하지 않았습니다
+
+자세한 조건과 값: [관문 3 실물 시험](docs/tests/gate3.md), [비교 분석 노트북](analysis/analysis.ipynb)
+
 ## 작동 흐름
 
 공이 출발 칸에서 출구 구멍(Ø42mm)에 60초 안에 들어가면 성공입니다. 어느 한 팔만으로는 공을 출구까지 보낼 수 없습니다.
@@ -162,7 +188,12 @@ ros2 topic echo --once /robot1/nonrt_state_data fairino_msgs/msg/RobotNonrtState
 python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.png
 
 # 실제 로봇 (비상정지 버튼 대기 필수)
-./build/core/apps/run_real --config configs/real.yaml --policy <경로>.onnx
+./build/core/apps/run_real plan --policy <경로>.onnx   # 움직이지 않음: 정책·설정·IK 범위 확인
+./build/core/apps/run_real go --policy <경로>.onnx --episodes 10   # 공이 출발점에서 멀면 다시 놓을지 묻고, 판 roll이 밀리면 경고한다
+
+# 라이브 트윈: 두 팔의 지금 상태를 읽어 대시보드에 그대로 보여 준다 (로봇을 움직이지 않음. 대시보드는 dashboard/에서 npm run dev)
+./build/core/apps/live_reader   # 로봇은 연결을 하나만 받는다: 켜져 있으면 plate_ctl·run_real이 멈추므로 먼저 끈다. plate_ctl과 run_real go는 같은 신호를 직접 보낸다
+./build/core/apps/plate_ctl session   # 연결을 유지한 채 grip·move·release를 한 줄씩 입력한다. 명령 사이에도 라이브 트윈이 끊기지 않는다. 카메라 화면도 보내므로(live_camera를 함께 켠다) run_real을 켜기 전에 quit으로 끝낸다
 
 # Python 시험
 python -m pytest -q tests

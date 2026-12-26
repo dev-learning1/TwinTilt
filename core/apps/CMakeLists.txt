@@ -15,6 +15,11 @@ target_link_libraries(calib
 add_executable(ball_replay ball_replay/main.cpp)
 target_link_libraries(ball_replay PRIVATE twintilt_vision twintilt_board_pose yaml-cpp opencv_imgcodecs twintilt_warnings)
 
+# live_camera: 카메라 화면만 대시보드의 라이브 트윈으로 보낸다 (로봇에 연결하지 않음). plate_ctl session이 켜고 끈다
+add_executable(live_camera live_camera/main.cpp)
+target_include_directories(live_camera PRIVATE tilt_speed)
+target_link_libraries(live_camera PRIVATE twintilt_core_cpp twintilt_board_pose opencv_videoio twintilt_warnings)
+
 # tilt_speed: 판 기울기 속도 시험 (12.23 ServoJ 시험). Fairino C++ SDK가 있어야 빌드한다.
 # -DFAIRINO_SDK_DIR=<폴더>로 넘긴다 (include/robot.h와 lib/libfairino.so.<버전>이 있는 폴더).
 # SDK는 리포에 넣지 않는다. 공식 ROS 2 드라이버(frcobot_ros2)의 fairino_hardware_*/libfairino를 쓰면 된다.
@@ -40,6 +45,14 @@ if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
     target_include_directories(plate_ctl SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
     target_link_libraries(plate_ctl PRIVATE twintilt_core_cpp twintilt_real_config yaml-cpp twintilt_warnings "${_fairino_lib}" pthread)
     set_target_properties(plate_ctl PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
+    add_dependencies(plate_ctl live_camera)
+
+    # live_reader: 두 팔의 상태를 읽어 대시보드의 라이브 트윈으로 보낸다 (움직이는 명령 없음)
+    add_executable(live_reader live_reader/main.cpp)
+    target_include_directories(live_reader PRIVATE tilt_speed)
+    target_include_directories(live_reader SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
+    target_link_libraries(live_reader PRIVATE twintilt_core_cpp twintilt_real_config yaml-cpp twintilt_warnings "${_fairino_lib}" pthread)
+    set_target_properties(live_reader PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
 
     # run_real: 정책(ONNX)으로 실제 미로판을 기울인다 (기능 18). ONNX Runtime이 있어야 빌드한다
     if(TARGET twintilt_policy)

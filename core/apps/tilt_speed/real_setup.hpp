@@ -68,6 +68,12 @@ inline Args ParseArgs(int argc, char** argv, int first, std::initializer_list<co
 
 // ---------------------------------------------------------------- 로봇 연결
 // ---------------------------------------------------------------- 로봇 연결과 출력
+// 관절의 현재 토크를 출력한다 (값이 들어오는지 plan에서 확인한다). 단위는 LogLoad 설명을 본다
+inline void PrintLoad(const Arm& arm) {
+  const double* tau = arm.state.jt_cur_tor;
+  std::printf("  관절 토크 [%.3f %.3f %.3f %.3f %.3f %.3f]\n", tau[0], tau[1], tau[2], tau[3], tau[4], tau[5]);
+}
+
 // 두 대를 동시에 연결하고 상태를 읽어 시작 관절을 돌려준다
 inline control::DualJoints ConnectArms(const io::Fr5Network& net, Arm (&arm)[2]) {
   for (int a = 0; a < 2; ++a) {
@@ -81,6 +87,7 @@ inline control::DualJoints ConnectArms(const io::Fr5Network& net, Arm (&arm)[2])
     seed[a] = arm[a].JointsRad();
     std::printf("%s %s tool %d TCP z %.2f 그리퍼 motiondone %d\n", kArmNames[a], net.ip[a].c_str(),
                 arm[a].state.tool, arm[a].state.tl_cur_pos[2], arm[a].state.gripper_motiondone);
+    PrintLoad(arm[a]);
   }
   return seed;
 }
@@ -191,6 +198,23 @@ inline void LogBall(io::CsvLog& log, const vision::BallSample& ball, double now)
   log.Add("ball_est_vx", e ? e->vel_mps.x() * 1000.0 : kNan, 1);  // [mm/s]
   log.Add("ball_est_vy", e ? e->vel_mps.y() * 1000.0 : kNan, 1);
   log.Add("ball_since_meas", e ? e->since_measurement_sec : kNan);
+}
+
+// 두 팔의 관절 토크 열. 컨트롤러가 주는 값을 그대로 적는다. run_real은 두 값의 차이가 한계를 넘으면 멈춘다 (real/torque_guard.hpp).
+//   tau*     현재 토크 (SDK jt_cur_tor)
+//   tauCmd*  명령 토크 (SDK jt_tgt_tor)
+// SDK 주석은 N·m이지만 팔 무게를 버티는 J2가 약 0.2라 관절 토크로는 너무 작다 (12.23 실물). 감속기 앞 모터 토크로 보이나 확인하지 않았다.
+// 끝단 힘(actualTCPForce)과 충돌 등급(collisionLevel)은 적지 않는다: 컨트롤러 3.9.33은 기본으로 보내지 않아 0이고,
+// AddRobotRealtimeState로 더하면 성공을 돌려주지만 쓰레기 값이 들어온다 (12.23 arm_l에서 확인).
+inline constexpr size_t kLoadColumns = 24;
+inline void LogLoad(io::CsvLog& log, const Arm (&arm)[2]) {
+  static const char* const tau[2][6] = {{"tauL1", "tauL2", "tauL3", "tauL4", "tauL5", "tauL6"}, {"tauR1", "tauR2", "tauR3", "tauR4", "tauR5", "tauR6"}};
+  static const char* const tau_cmd[2][6] = {{"tauCmdL1", "tauCmdL2", "tauCmdL3", "tauCmdL4", "tauCmdL5", "tauCmdL6"},
+                                            {"tauCmdR1", "tauCmdR2", "tauCmdR3", "tauCmdR4", "tauCmdR5", "tauCmdR6"}};
+  for (int a = 0; a < 2; ++a) {
+    for (int k = 0; k < 6; ++k) log.Add(tau[a][k], arm[a].state.jt_cur_tor[k]);
+    for (int k = 0; k < 6; ++k) log.Add(tau_cmd[a][k], arm[a].state.jt_tgt_tor[k]);
+  }
 }
 
 }  // namespace tilt_speed

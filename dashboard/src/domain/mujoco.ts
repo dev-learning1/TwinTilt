@@ -1,6 +1,8 @@
 import type { Side, Tilt, TwinFrame } from './types';
 
 export const MUJOCO_URL = 'api/mujoco';
+export const REPLAY_URL = 'api/replay';
+export const LIVE_URL = 'api/live';
 
 /** /api/mujoco/state가 주는 형식 (scripts/mujoco_bridge.py). */
 export interface MujocoState extends TwinFrame {

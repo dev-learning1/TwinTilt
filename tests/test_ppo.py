@@ -6,7 +6,9 @@ import math
 import sys
 
 import pytest
+import torch
 import yaml
+from stable_baselines3 import PPO
 
 from twintilt.envs.core import InfoKeys
 from twintilt.envs.env_single import MazeTiltSingleEnv
@@ -14,6 +16,7 @@ from twintilt.envs.obs import load_env_config
 from twintilt.envs.randomize import load_randomize_config
 from twintilt.rl.logger import InMemoryWriter, RunLogger, Tags
 from twintilt.rl.mappo.config import MappoConfig
+from twintilt.rl.ppo.bounded_ppo import BoundedPPO, action_bound_penalty
 from twintilt.rl.ppo.config import PpoConfig, load_ppo_config
 from twintilt.rl.ppo.evaluate import evaluate
 from twintilt.rl.ppo.trainer import (
@@ -62,7 +65,14 @@ def test_shared_hyperparameters_match_mappo():
     ppo = load_ppo_config(REPO_ROOT / "configs" / "ppo.yaml").to_dict()
     mappo = MappoConfig().to_dict()
     shared = set(ppo) & set(mappo)
-    assert {"total_steps", "n_steps", "lr", "gamma", "ent_coef"} <= shared
+    assert {
+        "total_steps",
+        "n_steps",
+        "lr",
+        "gamma",
+        "ent_coef",
+        "action_bound_coef",
+    } <= shared
     # best 선택 규칙도 같아야 한다
     assert {
         "eval_episodes",
@@ -85,6 +95,8 @@ def test_config_rejects_missing_unknown_and_bad_keys():
         PpoConfig.from_dict({**data, "best_min_prior_success": 1.5})
     with pytest.raises(ValueError):
         PpoConfig.from_dict({**data, "prior_stage_eval_episodes": 0})
+    with pytest.raises(ValueError):
+        PpoConfig.from_dict({**data, "action_bound_coef": -1.0})
     assert PpoConfig.from_dict({**data, "lr": "3e-4"}).lr == 3e-4
     assert PpoConfig().batch_size == 512
 
@@ -256,3 +268,45 @@ def test_checkpoint_records_randomize_and_resume_checks_it(tmp_path):
         finally:
             second.close()
             logger.close()
+
+
+def test_action_bound_penalty_counts_only_the_excess():
+    mean = torch.tensor([[0.5, -1.0, 2.0, -3.0]])
+    assert action_bound_penalty(mean).item() == pytest.approx((1.0 + 4.0) / 4)
+
+
+def _train_once(tmp_path, name, coef, bias=0.0):
+    """같은 시드로 업데이트 한 번을 한 모델. bias로 행동 평균을 옮겨 둔다."""
+    config = dataclasses.replace(SMALL, total_steps=128, action_bound_coef=coef)
+    trainer = make_trainer(tmp_path, name, config=config)
+    trainer.model.policy.action_net.bias.data.fill_(bias)
+    try:
+        trainer.train()
+    finally:
+        trainer.close()
+    return trainer
+
+
+def test_bounded_ppo_equals_sb3_when_means_stay_inside(tmp_path, monkeypatch):
+    """감점이 0인 구간에서는 SB3의 PPO.train과 파라미터가 비트까지 같다."""
+    bounded = _train_once(tmp_path, "bounded", 0.1)
+    assert bounded.model.logger.name_to_value["train/action_bound_penalty"] == 0
+    monkeypatch.setattr(BoundedPPO, "train", PPO.train)
+    plain = _train_once(tmp_path, "plain", 0.1)
+    for a, b in zip(
+        bounded.model.policy.parameters(), plain.model.policy.parameters(), strict=True
+    ):
+        assert torch.equal(a, b)
+
+
+def test_action_bound_coef_pulls_means_inside_and_survives_reload(tmp_path):
+    free = _train_once(tmp_path, "free", 0.0, bias=3.0)
+    bound = _train_once(tmp_path, "bound", 10.0, bias=3.0)
+    assert (
+        bound.model.policy.action_net.bias.mean()
+        < free.model.policy.action_net.bias.mean()
+    )
+    path = bound.checkpoint_dir / LAST_CHECKPOINT
+    bound.load(path)
+    assert bound.model.action_bound_coef == 10.0
+    PPO.load(path, device="cpu")  # 평가와 ONNX 변환은 보통의 PPO로 읽는다

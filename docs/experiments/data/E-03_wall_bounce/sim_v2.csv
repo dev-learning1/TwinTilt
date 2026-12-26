@@ -1,0 +1,19 @@
+source,t,wall,v_in_mps,rebound_mm,e
+sim roll 3,3.4670,outer,0.0933,0.5,0.337
+sim roll 3,7.6000,inner,0.2513,1.9,0.345
+sim roll 3,17.1340,outer,0.2331,1.4,0.118
+sim roll 3,20.8000,inner,0.2513,1.9,0.344
+sim roll 3,30.3340,outer,0.2331,1.4,0.121
+sim roll 3,34.0000,inner,0.2513,1.9,0.345
+sim roll 5,3.4670,outer,0.1006,0.3,nan
+sim roll 5,7.9000,inner,0.3199,3.4,0.846
+sim roll 5,17.8510,outer,0.2973,3.5,nan
+sim roll 5,21.9000,inner,0.3199,3.4,0.846
+sim roll 5,31.8500,outer,0.2968,3.8,0.404
+sim roll 5,35.9000,inner,0.3199,3.4,0.846
+sim roll 7,3.4670,outer,0.1006,0.3,nan
+sim roll 7,8.2840,inner,0.3665,4.3,nan
+sim roll 7,18.6340,outer,0.3340,3.5,nan
+sim roll 7,23.0840,inner,0.3665,4.3,nan
+sim roll 7,33.4340,outer,0.3340,3.5,nan
+sim roll 7,37.8840,inner,0.3665,4.3,nan

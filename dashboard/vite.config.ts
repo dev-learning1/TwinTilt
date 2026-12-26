@@ -10,5 +10,5 @@ export default defineConfig({
   base: './',
   server: local,
   preview: local,
-  build: { rollupOptions: { input: { live: 'index.html', history: 'history.html' } } },
+  build: { rollupOptions: { input: { live: 'index.html', replay: 'replay.html', history: 'history.html' } } },
 });

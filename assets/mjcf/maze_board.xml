@@ -23,17 +23,23 @@
   </visual>
 
   <default>
-    <!-- 판 바닥·벽: 아크릴 (밀도 1190 kg/m^3) -->
+    <!-- 판 바닥: 아크릴 (밀도 1190 kg/m^3).
+         미끄럼 마찰 0.2 (ENV_VERSION 3): 12.22 실물에서 내벽에 튕긴 공의 되튄 거리와 궤적에 맞춘 값 (0.15~0.25가 비슷하게 맞음).
+         바닥과 공 중 큰 값이 쓰이므로 아래 공의 마찰과 같게 둔다 -->
     <default class="board">
-      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" rgba="0.95 0.93 0.88 1"/>
+      <geom type="box" density="1190" friction="0.2 0.005 0.0001" condim="6" rgba="0.95 0.93 0.88 1"/>
     </default>
-    <!-- 벽 (maze_model.py가 이 class로 외벽·내부 벽을 만든다)
-         solref -300000 -250 (강성, 감쇠를 직접 지정): 반발 0.46~0.61, 파고듦 최대 2.7 mm < 벽 두께 3 mm
-         (처음 속도 0.08~2.5 m/s, 물리 스텝 0.001 s, B 측정 12.13, scripts/check_bounce.py measure).
-         예전 값 0.005 1은 반발 0.10~0.22로 거의 튀지 않아 공을 벽에 박아 멈추는 전략이 통했다 (ENV_VERSION 2).
+    <!-- 벽 (maze_model.py가 내부 벽은 maze_wall, 외벽은 maze_outer_wall로 만든다). solref는 강성, 감쇠를 직접 지정한다
+         ENV_VERSION 3: 12.22 실물 측정에 맞춤 (입구 통로에서 판을 roll ±3·5·7°로 기울여 공이 벽에서 되튄 거리, 0.1~0.4 m/s)
+           내부 벽 -300000 -50: 실물 되튐 13~18 mm (v2는 3~4 mm). 감쇠 50~100이 비슷하게 맞음
+           외벽 -300000 -500: 실물 되튐 약 1.5 mm. 공이 비스듬히 부딪쳐 신뢰도가 낮다
+         ENV_VERSION 2의 값은 두 벽 모두 -300000 -250 (반발 약 0.5, 실물 측정 전 임시값). 그전 값 0.005 1은 반발 0.10~0.22로 거의 튀지 않아 공을 벽에 박아 멈추는 전략이 통했다 (ENV_VERSION 2).
          priority 1: 공의 solref와 섞지 않고 벽 값을 쓴다 -->
     <default class="maze_wall">
-      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="-300000 -250" priority="1" rgba="0.25 0.25 0.25 1"/>
+      <geom type="box" density="1190" friction="0.4 0.005 0.0001" condim="6" solref="-300000 -50" priority="1" rgba="0.25 0.25 0.25 1"/>
+      <default class="maze_outer_wall">
+        <geom solref="-300000 -500"/>
+      </default>
     </default>
     <!-- 보이기만 하고 충돌하지 않는 부품 -->
     <default class="visual">
@@ -76,7 +82,7 @@
     <body name="ball" pos="0 0 0.14">
       <freejoint name="ball_free"/>
       <geom name="ball" type="sphere" size="0.020" mass="0.0027" shellinertia="true"
-            friction="0.4 0.005 0.0001" condim="6" solref="0.005 1" rgba="1 0.55 0.1 1"/>
+            friction="0.2 0.005 0.0001" condim="6" solref="0.005 1" rgba="1 0.55 0.1 1"/>
     </body>
   </worldbody>
 
