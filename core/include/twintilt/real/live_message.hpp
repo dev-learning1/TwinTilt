@@ -1,0 +1,51 @@
+#pragma once
+
+#include <array>
+#include <optional>
+#include <string>
+
+namespace twintilt::real {
+
+// 대시보드의 라이브 트윈으로 보내는 실물의 지금 상태. 형식은 twintilt/sim/live_twin.py와 같다.
+// 배열의 순서는 (arm_l, arm_r)이고, 읽지 못한 값은 비워 둔다
+struct LiveArms {
+  std::array<std::array<double, 6>, 2> joints_deg{};
+  std::array<double, 2> gripper_pct{};  // 100이 완전히 열림
+  std::array<bool, 2> holding{};        // 그리퍼가 물체를 물었는지
+};
+
+struct LiveBall {
+  double x_mm = 0.0, y_mm = 0.0;  // 판 좌표
+  double vx_mmps = 0.0, vy_mmps = 0.0;
+};
+
+struct LiveState {
+  std::string source;  // 보내는 프로그램 이름
+  std::optional<LiveArms> arms;
+  std::optional<std::array<double, 2>> tilt_deg;  // IMU 기울기 (pitch, roll)
+  std::optional<LiveBall> ball;
+  std::optional<double> episode_sec;  // 정책이 푸는 중이면 지난 시간
+};
+
+// JSON 한 줄로 만든다. 유한하지 않은 값이 든 항목은 null로 보낸다 (받는 쪽이 메시지 전체를 버리지 않게)
+std::string LiveMessageJson(const LiveState& state);
+
+// 이 PC 안(127.0.0.1)의 UDP로 보낸다. 받는 쪽이 없어도 기다리거나 실패하지 않는다
+class LiveSender {
+ public:
+  static constexpr int kDefaultPort = 8766;
+
+  // 포트가 1~65535가 아니면 std::invalid_argument, 소켓을 만들지 못하면 std::runtime_error
+  explicit LiveSender(int port = kDefaultPort);
+  ~LiveSender();
+  LiveSender(const LiveSender&) = delete;
+  LiveSender& operator=(const LiveSender&) = delete;
+
+  void Send(const LiveState& state) const;
+
+ private:
+  int fd_ = -1;
+  int port_;
+};
+
+}  // namespace twintilt::real

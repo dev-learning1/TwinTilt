@@ -105,6 +105,33 @@ def test_broken_messages_are_rejected(body):
         parse_message(body)
 
 
+# C++이 보내는 메시지. core/tests/test_live_message.cpp에 같은 글자가 있다
+CPP_MESSAGE = (
+    b'{"source":"live_reader","joints_deg":[[16.79,-108.6,-128.79,-31.01,91.05,17.29],'
+    b'[-10.14,-69.59,123.88,-146.19,-89.01,-12.22]],"gripper_pct":[87,88],'
+    b'"holding":[true,true],"tilt_deg":[1.5,-2.25],'
+    b'"ball":{"x":112,"y":132.5,"vx":-40,"vy":0.5},"episode_sec":3.2}'
+)
+CPP_EMPTY_MESSAGE = (
+    b'{"source":"live_reader","joints_deg":null,"gripper_pct":null,'
+    b'"holding":[false,false],"tilt_deg":null,"ball":null,"episode_sec":null}'
+)
+
+
+def test_messages_from_cpp_are_read():
+    sample = parse_message(CPP_MESSAGE)
+    np.testing.assert_allclose(np.degrees(sample.joints_rad[:, 0]), (16.79, -10.14))
+    np.testing.assert_allclose(sample.gripper_pct, (87, 88))
+    assert sample.holding == (True, True)
+    np.testing.assert_allclose(np.degrees(sample.tilt_rad), (1.5, -2.25))
+    np.testing.assert_allclose(sample.ball_mm, (112, 132.5))
+    np.testing.assert_allclose(sample.ball_vel_mmps, (-40, 0.5))
+    assert sample.episode_sec == 3.2
+    empty = parse_message(CPP_EMPTY_MESSAGE)
+    assert empty.joints_rad is None and empty.ball_mm is None
+    assert empty.tilt_rad is None and empty.holding == (False, False)
+
+
 def test_receiver_keeps_the_newest_and_forgets_old_messages(monkeypatch):
     receiver = LiveReceiver(port=0)
     assert receiver.latest() is None

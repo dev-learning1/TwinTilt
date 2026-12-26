@@ -41,6 +41,13 @@ if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
     target_link_libraries(plate_ctl PRIVATE twintilt_core_cpp twintilt_real_config yaml-cpp twintilt_warnings "${_fairino_lib}" pthread)
     set_target_properties(plate_ctl PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
 
+    # live_reader: 두 팔의 상태를 읽어 대시보드의 라이브 트윈으로 보낸다 (움직이는 명령 없음)
+    add_executable(live_reader live_reader/main.cpp)
+    target_include_directories(live_reader PRIVATE tilt_speed)
+    target_include_directories(live_reader SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
+    target_link_libraries(live_reader PRIVATE twintilt_core_cpp twintilt_real_config yaml-cpp twintilt_warnings "${_fairino_lib}" pthread)
+    set_target_properties(live_reader PROPERTIES BUILD_RPATH "${_fairino_lib_dir}")
+
     # run_real: 정책(ONNX)으로 실제 미로판을 기울인다 (기능 18). ONNX Runtime이 있어야 빌드한다
     if(TARGET twintilt_policy)
       add_executable(run_real run_real.cpp)
