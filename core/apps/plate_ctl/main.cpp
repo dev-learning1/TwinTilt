@@ -401,7 +401,9 @@ int Run(int argc, char** argv) {
   const Args args = ParseArgs(argc, argv);
   g_ip = twintilt::io::LoadFr5Network(Get(args, "real-config", twintilt::io::DefaultRealConfigPath())).ip;
   if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose");
-  Arm arm[2];
+  // FRRobot 소멸자는 RPC가 띄운 상태 수신 스레드를 멈추지 않고 메모리만 해제한다. 스레드가 해제된 메모리를 계속 써서 비정상 종료하거나 출력이 깨진다 (12.26, TS-CONTROL-02).
+  // 정적 저장소에 두어 소멸자를 부르지 않는다 (main이 _Exit로 끝낸다. run_real과 같음)
+  static Arm arm[2];
   Connect(arm);
   if (mode == "status") {
     std::array<double, 2> seat{};
