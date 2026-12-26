@@ -10,7 +10,8 @@
      "ball": {"x", "y", "vx", "vy"},              판 좌표 [mm], [mm/s]. 공이 안 보이면 null
      "episode_sec": 3.2}                          정책이 푸는 중이면 지난 시간, 아니면 null
 
-카메라 화면은 같은 포트로 JPEG 그대로 온다 (run_real만 보낸다).
+카메라 화면은 같은 포트로 JPEG 그대로 온다 (run_real과 live_camera가 보낸다).
+live_camera의 메시지에는 공만 있고, 팔을 보내는 plate_ctl의 메시지와 합쳐 쓴다.
 여기서 로봇으로 보내는 것은 없다.
 """
 
@@ -21,7 +22,7 @@ import json
 import math
 import socket
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import twintilt_core
@@ -31,6 +32,7 @@ from twintilt.sim.maze_model import Maze
 
 LIVE_PORT = 8766
 STALE_SEC = 1.0
+CAMERA_SOURCE = "live_camera"
 JPEG_START = b"\xff\xd8"
 
 
@@ -107,6 +109,8 @@ class LiveReceiver:
         self.last_error: str | None = None
         self._sample: LiveSample | None = None
         self._received = -math.inf
+        self._camera: LiveSample | None = None
+        self._camera_received = -math.inf
         self._photo = b""
         self._photo_received = -math.inf
 
@@ -123,14 +127,24 @@ class LiveReceiver:
                 self._photo, self._photo_received = body, time.monotonic()
                 continue
             try:
-                self._sample = parse_message(body)
+                sample = parse_message(body)
             except ValueError as error:
                 self.last_error = str(error)
                 continue
             self.last_error = None
-            self._received = time.monotonic()
-        fresh = time.monotonic() - self._received < STALE_SEC
-        return self._sample if fresh else None
+            if sample.source == CAMERA_SOURCE:
+                self._camera, self._camera_received = sample, time.monotonic()
+            else:
+                self._sample, self._received = sample, time.monotonic()
+        now = time.monotonic()
+        if self._sample is None or now - self._received >= STALE_SEC:
+            return None
+        camera = self._camera
+        if self._sample.ball_mm is None and now - self._camera_received < STALE_SEC:
+            return replace(
+                self._sample, ball_mm=camera.ball_mm, ball_vel_mmps=camera.ball_vel_mmps
+            )
+        return self._sample
 
     def latest_photo(self) -> bytes | None:
         """마지막 카메라 화면 (JPEG). 받은 지 STALE_SEC가 지났으면 None. latest가 읽어 둔 것을 준다."""

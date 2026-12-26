@@ -199,3 +199,28 @@ def test_receiver_keeps_photos_apart_from_messages(monkeypatch):
     monkeypatch.setattr(live_twin, "STALE_SEC", 0.0)
     assert receiver.latest_photo() is None
     receiver.close()
+
+
+def test_ball_from_the_camera_program_joins_the_arm_message():
+    receiver = LiveReceiver(0)
+    ball = {"x": 112, "y": 132, "vx": 0, "vy": 0}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+
+        def send(**message):
+            body = json.dumps(message).encode()
+            sender.sendto(body, ("127.0.0.1", receiver.port))
+            time.sleep(0.02)
+
+        send(source="live_camera", ball=ball)
+        assert receiver.latest() is None  # 카메라만으로는 로봇 신호가 아니다
+        send(source="plate_ctl session")
+        sample = receiver.latest()
+        assert sample.source == "plate_ctl session"
+        np.testing.assert_allclose(sample.ball_mm, (112, 132))
+        # 스스로 공을 재는 run_real의 값이 우선한다
+        send(source="run_real", ball=ball | {"x": 50})
+        np.testing.assert_allclose(receiver.latest().ball_mm, (50, 132))
+        send(source="live_camera", ball=None)
+        send(source="plate_ctl session")
+        assert receiver.latest().ball_mm is None
+    receiver.close()

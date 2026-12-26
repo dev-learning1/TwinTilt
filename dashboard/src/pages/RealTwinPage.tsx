@@ -15,7 +15,7 @@ interface RealTwinPageProps {
 
 const gripperText = ({ pct, held }: GripperState) => `${Math.round(pct)}% ${held ? '잡음' : '안 잡음'}`;
 
-const NO_CAMERA = { title: '카메라 신호 없음', body: 'run_real이 켜져 있을 때 나옵니다.' };
+const NO_CAMERA = { title: '카메라 신호 없음', body: 'run_real이나 plate_ctl session이 켜져 있을 때 나옵니다.' };
 
 /** 실물의 지금 상태를 MuJoCo로 보여 주는 디지털 트윈. 신호가 없으면 시뮬레이션으로 대신하지 않고 알린다. */
 export function RealTwinPage({ options, state, online, error }: RealTwinPageProps) {

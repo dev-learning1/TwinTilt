@@ -71,11 +71,9 @@
 
 #include <unistd.h>
 
-#include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
-
 #include "arm.hpp"
 #include "live_arms.hpp"
+#include "live_ball.hpp"
 #include "real_setup.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/control/ik_controller.hpp"
@@ -93,6 +91,7 @@
 #include "twintilt/units.hpp"
 #include "twintilt/vision/board_tilt_camera.hpp"
 #include "twintilt/vision/camera_settings.hpp"
+#include "twintilt/vision/live_photo.hpp"
 #include "twintilt/vision/vision_config.hpp"
 
 using namespace twintilt;
@@ -283,24 +282,17 @@ class LiveSensors {
         if (r.tilt_valid && r.age_sec <= 0.5) live.tilt_deg = {r.tilt.pitch_deg + imu_zero_deg_->x(), r.tilt.roll_deg + imu_zero_deg_->y()};
       }
     }
-    live.ball.reset();
-    if (const auto ball = camera_.EstimateBall(now)) live.ball = real::LiveBall{ball->pos_m.x() * 1000.0, ball->pos_m.y() * 1000.0, ball->vel_mps.x() * 1000.0, ball->vel_mps.y() * 1000.0};
+    live.ball = tilt_speed::ToLiveBall(camera_.EstimateBall(now));
     live.episode_sec.reset();
     const double start = episode_start_;
     if (!std::isnan(start)) live.episode_sec = std::max(0.0, now - start);
     live.photo.clear();
     if (++fills_ % kPhotoEvery != 0) return;
-    const cv::Mat frame = camera_.TakeFrame();
-    if (frame.empty()) return;
-    const double scale = std::min(1.0, kPhotoWidth / frame.cols);
-    cv::Mat small;
-    cv::resize(frame, small, {}, scale, scale, cv::INTER_AREA);
-    cv::imencode(".jpg", small, live.photo, {cv::IMWRITE_JPEG_QUALITY, 75});
+    live.photo = vision::EncodeLivePhoto(camera_.TakeFrame());
   }
 
  private:
-  static constexpr int kPhotoEvery = 2;      // 신호 두 번에 화면 한 장 (초당 약 15장)
-  static constexpr double kPhotoWidth = 640;  // 줄여 보낸다. 원본은 UDP 메시지 하나를 넘을 수 있다
+  static constexpr int kPhotoEvery = 2;  // 신호 두 번에 화면 한 장 (초당 약 15장)
 
   vision::BoardTiltCamera& camera_;
   int fills_ = 0;

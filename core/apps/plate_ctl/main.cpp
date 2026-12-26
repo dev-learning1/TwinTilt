@@ -12,6 +12,7 @@
 // 받침 높이는 configs/local/saved_poses.yaml의 start TCP z다 (--poses로 다른 파일, --seat-z-l/--seat-z-r로 값을 직접 준다).
 //   plate_ctl session                     # 연결을 유지한 채 표준 입력에서 명령을 한 줄씩 받는다: status, grip, move, release, quit
 //                                         # 명령 사이에도 라이브 트윈 신호가 끊기지 않는다 (예: "grip --force 20")
+//                                         # 카메라 화면을 보내는 live_camera도 함께 켜고 끈다 (--device /dev/video4, --live-camera 0이면 켜지 않는다)
 // 연결된 동안 두 팔의 상태를 대시보드의 라이브 트윈으로도 보낸다 (--live-port 8766, 0이면 보내지 않는다. 다른 PC의 대시보드로 보내려면 --live-host <그 PC의 IP>).
 // release는 두 팔 TCP 높이가 받침 높이에서 --tol-mm(기본 1.0) 안일 때만 연다. 이 조건을 끄는 인자는 없다:
 // 판을 내려놓은 것을 확인하기 전에 열면 판이 떨어진다 (12.19에 50 mm 떨어짐).
@@ -28,6 +29,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -36,6 +38,7 @@
 
 #include "arm.hpp"
 #include "live_arms.hpp"
+#include "live_camera_process.hpp"
 #include "seat.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/io/real_config.hpp"
@@ -460,11 +463,17 @@ int Run(int argc, char** argv) {
   g_ip = twintilt::io::LoadFr5Network(Get(args, "real-config", twintilt::io::DefaultRealConfigPath())).ip;
   if (mode != "status" && mode != "grip" && mode != "move" && mode != "release" && mode != "knots" && mode != "start" && mode != "pose" && mode != "session") throw std::invalid_argument("모드는 status, grip, move, release, knots, start, pose, session");
   const int live_port = std::stoi(Get(args, "live-port", std::to_string(twintilt::real::LiveSender::kDefaultPort)));
+  const std::string live_host = Get(args, "live-host", twintilt::real::LiveSender::kDefaultHost);
+  // 연결을 유지하는 session에서만 켠다. run_real을 켜기 전에 quit으로 끝내면 카메라도 놓는다
+  std::optional<plate_ctl::LiveCameraProcess> live_camera;
+  if (mode == "session" && live_port != 0 && Get(args, "live-camera", "1") != "0") {
+    live_camera.emplace(std::vector<std::string>{"--host", live_host, "--port", std::to_string(live_port), "--device", Get(args, "device", "/dev/video4"), "--vision", Get(args, "vision", "configs/vision.yaml")});
+  }
   // FRRobot 소멸자는 RPC가 띄운 상태 수신 스레드를 멈추지 않고 메모리만 해제한다. 스레드가 해제된 메모리를 계속 써서 비정상 종료하거나 출력이 깨진다 (12.26, TS-CONTROL-02).
   // 정적 저장소에 두어 소멸자를 부르지 않는다 (main이 _Exit로 끝낸다. run_real과 같음)
   static Arm arm[2];
   Connect(arm);
-  const tilt_speed::LivePublisher live(arm, "plate_ctl " + mode, live_port, Get(args, "live-host", twintilt::real::LiveSender::kDefaultHost));
+  const tilt_speed::LivePublisher live(arm, "plate_ctl " + mode, live_port, live_host);
   if (mode == "status") {
     std::array<double, 2> seat{};
     bool has_seat = true;

@@ -61,7 +61,7 @@ if(TWINTILT_BUILD_VISION)
 endif()
 
 # ArUco 판 자세 추정. OpenCV의 aruco(contrib)와 yaml-cpp가 필요하다
-find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio)
+find_package(OpenCV 4 QUIET COMPONENTS core imgproc calib3d aruco videoio imgcodecs)
 set(_board_pose_default ${OpenCV_FOUND})
 find_package(yaml-cpp QUIET)
 if(NOT yaml-cpp_FOUND OR NOT TWINTILT_BUILD_VISION)
@@ -83,7 +83,7 @@ if(TWINTILT_BUILD_BOARD_POSE)
   if(NOT TWINTILT_BUILD_VISION)
     message(FATAL_ERROR "TWINTILT_BUILD_BOARD_POSE에는 TWINTILT_BUILD_VISION이 필요합니다")
   endif()
-  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio)
+  find_package(OpenCV 4 REQUIRED COMPONENTS core imgproc calib3d aruco videoio imgcodecs)
   find_package(yaml-cpp REQUIRED)
   add_library(twintilt_board_pose STATIC
     src/vision/board_pose.cpp
@@ -92,11 +92,12 @@ if(TWINTILT_BUILD_BOARD_POSE)
     src/vision/camera_settings.cpp
     src/vision/vision_config.cpp
     src/vision/frame_recorder.cpp
+    src/vision/live_photo.cpp
   )
   target_include_directories(twintilt_board_pose PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(twintilt_board_pose
     PUBLIC twintilt_core_cpp twintilt_vision opencv_core opencv_aruco opencv_videoio
-    PRIVATE opencv_imgproc opencv_calib3d yaml-cpp twintilt_warnings
+    PRIVATE opencv_imgproc opencv_imgcodecs opencv_calib3d yaml-cpp twintilt_warnings
   )
 endif()
 
