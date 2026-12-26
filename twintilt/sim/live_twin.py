@@ -35,6 +35,13 @@ STALE_SEC = 1.0
 CAMERA_SOURCE = "live_camera"
 JPEG_START = b"\xff\xd8"
 
+# 판이 받침에 놓여 있을 때, 잡으려고 내려온 두 팔의 자세 [deg] (2026-12-26 실측, arm_l, arm_r).
+# 들어 올리기 전 판의 기본 위치를 여기서 정한다: 손잡이가 두 손가락 사이에 오는 자리
+SEAT_JOINTS_DEG = (
+    (16.79, -108.60, -128.78, -31.01, 91.03, 17.27),
+    (-10.11, -69.58, 123.87, -146.17, -89.01, -12.22),
+)
+
 
 @dataclass(frozen=True)
 class LiveSample:
@@ -158,11 +165,14 @@ class LiveReceiver:
 class LiveMirror(RealArmMirror):
     """실물처럼 판을 잡으면 손을 따라 움직이고, 놓으면 놓은 자리에 둔다.
 
-    판을 잡지 않은 동안 판의 위치는 재지 않는다. 처음에는 받침 위에 수평으로 있다고 본다.
+    판을 잡지 않은 동안 판의 위치는 재지 않는다. 신호가 새로 들어올 때 판을 잡고 있지 않으면
+    기본 위치(seat, SEAT_JOINTS_DEG)에 수평으로 놓여 있다고 본다.
     """
 
     # 잡기 시작할 때 손이 판의 손잡이에서 이만큼 안에 있으면 그 자리에서 문 것으로 본다
     GRASP_RANGE_M = 0.02
+    # 실물 그리퍼가 손잡이(폭 37 mm)를 물었을 때의 열린 정도 (12.16, 12.26 실측 86~87)
+    GRIP_PCT = 87.0
 
     def __init__(self, maze: Maze) -> None:
         super().__init__(maze)
@@ -176,14 +186,18 @@ class LiveMirror(RealArmMirror):
         self._finger_stroke = self.model.joint("arm_l_finger_left").range[1]
         self._ball_rgba = self.model.geom("ball").rgba  # 모델을 가리키는 배열
         self._radius = maze.ball_radius_m
-        self._board = (self.pivot.copy(), np.eye(3))  # 위치, 회전
         self.held = False
         status, level = self._ik.solve(np.zeros(2), np.radians(REAL_LEVEL_JOINTS_DEG))
         if status != "ok":
             raise ValueError(f"실측 배치의 IK 실패 ({status})")
-        self.joints_rad = level
+        self.joints_rad = np.radians(SEAT_JOINTS_DEG)
+        center = self.hand_positions(self.joints_rad).mean(axis=0)
+        self.seat = center - self._grip_center
+        self._board = (self.seat, np.eye(3))  # 위치, 회전
         self._nominal = self._hands_to_board(level, np.eye(3))
         self._offsets = self._nominal
+        self._board_known = False
+        self._set_fingers(np.full(2, self.GRIP_PCT))
         self._draw(None)  # 신호가 오기 전: 판을 문 자리의 두 팔, 공 없음
 
     @property
@@ -196,8 +210,7 @@ class LiveMirror(RealArmMirror):
         if sample.joints_rad is not None:
             self.joints_rad = sample.joints_rad
         if sample.gripper_pct is not None:
-            closed = 1.0 - np.clip(sample.gripper_pct, 0.0, 100.0) / 100.0
-            self.data.qpos[self._finger_qadr] = (closed * self._finger_stroke)[:, None]
+            self._set_fingers(sample.gripper_pct)
         held = sample.joints_rad is not None and all(sample.holding)
         if held and not self.held:
             self._offsets = self._grasp_offsets()
@@ -209,7 +222,18 @@ class LiveMirror(RealArmMirror):
                 rotation = self._rotation_from_hands()
             center = self.hand_positions(self.joints_rad).mean(axis=0)
             self._board = (center - rotation @ self._grip_center, rotation)
+        elif sample.joints_rad is not None and not self._board_known:
+            self._board = (self.seat, np.eye(3))
+        self._board_known |= sample.joints_rad is not None
         self._draw(sample.ball_mm)
+
+    def signal_lost(self) -> None:
+        """신호가 끊겼다. 그동안 판을 옮겼을 수 있으므로, 다시 들어오면 판의 자리를 새로 정한다."""
+        self._board_known = False
+
+    def _set_fingers(self, pct: np.ndarray) -> None:
+        closed = 1.0 - np.clip(pct, 0.0, 100.0) / 100.0
+        self.data.qpos[self._finger_qadr] = (closed * self._finger_stroke)[:, None]
 
     def _draw(self, ball: np.ndarray | None) -> None:
         self._ball_rgba[3] = 0.0 if ball is None else 1.0

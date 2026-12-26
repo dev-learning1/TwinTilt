@@ -217,6 +217,8 @@ class LiveSource:
         if sample:
             mirror.apply(sample)
             self.history.append(_tilt(mirror.tilt_rad))
+        else:
+            mirror.signal_lost()
         seen = sample is not None and sample.ball_mm is not None
         x, y = map(float, sample.ball_mm) if seen else (0.0, 0.0)
         vx, vy = map(float, sample.ball_vel_mmps) if seen else (0.0, 0.0)

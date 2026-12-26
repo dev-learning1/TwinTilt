@@ -14,7 +14,12 @@ from PIL import Image
 
 from twintilt.sim import live_twin
 from twintilt.sim.fr5_render import MirrorRenderer
-from twintilt.sim.live_twin import LiveMirror, LiveReceiver, parse_message
+from twintilt.sim.live_twin import (
+    SEAT_JOINTS_DEG,
+    LiveMirror,
+    LiveReceiver,
+    parse_message,
+)
 from twintilt.sim.maze_gen import REAL_MAZE
 from twintilt.sim.maze_model import REPO_ROOT, load_maze
 
@@ -48,7 +53,7 @@ def test_board_follows_the_hands_only_while_held(maze, imu):
     seat = mirror.pivot
     assert max(_touching(mirror)) < 0.014  # 신호가 오기 전
     # 손이 위에 있고 그리퍼가 열려 있다: 판은 받침 위, 공은 안 보인다
-    np.testing.assert_allclose(_play(mirror, demo, 0, 0.5), seat)
+    np.testing.assert_allclose(_play(mirror, demo, 0, 0.5), mirror.seat)
     assert not mirror.held and min(_touching(mirror)) > 0.05
     assert mirror.model.geom("ball").rgba[3] == 0
     fingers = mirror.data.qpos[mirror._finger_qadr]
@@ -75,6 +80,45 @@ def test_board_follows_the_hands_only_while_held(maze, imu):
     np.testing.assert_allclose(_play(mirror, demo, 9.1, 21.5), seat, atol=1e-4)
     assert not mirror.held and min(_touching(mirror)) > 0.05
     assert mirror.model.geom("ball").rgba[3] == 0
+
+
+def _finger_gaps(mirror):
+    """손잡이 옆면에서 두 손가락 안쪽 면까지의 거리 [m]. 음수면 파고들었다."""
+    data, model = mirror.data, mirror.model
+    gaps = []
+    for s in ("l", "r"):
+        half = model.geom(f"handle_{s}").size[1]
+        for side in ("lf", "rf"):
+            finger = f"arm_{s}_{side}"
+            rotation = data.geom(finger).xmat.reshape(3, 3)
+            reach = np.abs(rotation[1]) @ model.geom(finger).size
+            offset = data.geom(finger).xpos[1] - data.geom(f"handle_{s}").xpos[1]
+            gaps.append(abs(offset) - reach - half)
+    return np.array(gaps)
+
+
+def test_handles_sit_between_the_fingers(maze):
+    def message(pct, holding, joints=SEAT_JOINTS_DEG):
+        body = {"source": "x", "joints_deg": joints, "gripper_pct": [pct] * 2}
+        return parse_message(json.dumps(body | {"holding": [holding] * 2}).encode())
+
+    mirror = LiveMirror(maze)
+    assert np.abs(_finger_gaps(mirror)).max() < 0.0015  # 신호가 오기 전: 문 모습
+    mirror.apply(message(100, False))
+    seat = mirror.seat
+    np.testing.assert_allclose(mirror.data.body("board").xpos, seat)
+    assert _finger_gaps(mirror).min() > 0.001  # 열림: 닿지 않는다
+    assert max(_touching(mirror)) < 0.008  # 손잡이 높이도 맞다
+    mirror.apply(message(87, True))
+    assert np.abs(_finger_gaps(mirror)).max() < 0.0015  # 물었다: 옆면에 닿는다
+
+    # 든 채로 신호가 끊긴 동안 내려놓았으면, 떠 있던 자리가 아니라 받침에 놓인 모습으로 돌아온다
+    lifted = np.degrees(Demo(False).joints_rad(LIFT_M, np.zeros(2))).tolist()
+    mirror.apply(message(87, True, lifted))
+    assert mirror.data.body("board").xpos[2] > seat[2] + 0.01
+    mirror.signal_lost()
+    mirror.apply(message(100, False))
+    np.testing.assert_allclose(mirror.data.body("board").xpos, seat, atol=1e-9)
 
 
 def test_screen_opened_while_the_board_is_already_held(maze):
