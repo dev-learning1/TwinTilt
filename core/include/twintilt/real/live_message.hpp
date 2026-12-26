@@ -5,6 +5,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace twintilt::real {
 
@@ -27,6 +28,7 @@ struct LiveState {
   std::optional<std::array<double, 2>> tilt_deg;  // IMU 기울기 (pitch, roll)
   std::optional<LiveBall> ball;
   std::optional<double> episode_sec;  // 정책이 푸는 중이면 지난 시간
+  std::vector<unsigned char> photo;   // 카메라 화면 (JPEG). 비어 있으면 보내지 않는다. JSON에는 넣지 않고 따로 보낸다
 };
 
 // JSON 한 줄로 만든다. 유한하지 않은 값이 든 항목은 null로 보낸다 (받는 쪽이 메시지 전체를 버리지 않게)
@@ -45,9 +47,14 @@ class LiveSender {
   LiveSender(const LiveSender&) = delete;
   LiveSender& operator=(const LiveSender&) = delete;
 
+  // JSON 메시지를 보내고, photo가 있으면 이어서 JPEG를 같은 포트로 보낸다 (받는 쪽은 첫 글자로 구분한다).
+  // kMaxPhotoBytes보다 큰 화면은 UDP 메시지 하나에 들어가지 않아 버린다
+  static constexpr size_t kMaxPhotoBytes = 65000;
   void Send(const LiveState& state) const;
 
  private:
+  void SendBytes(const void* data, size_t size) const;
+
   int fd_ = -1;
   sockaddr_in to_{};
 };

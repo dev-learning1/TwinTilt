@@ -10,6 +10,7 @@
      "ball": {"x", "y", "vx", "vy"},              판 좌표 [mm], [mm/s]. 공이 안 보이면 null
      "episode_sec": 3.2}                          정책이 푸는 중이면 지난 시간, 아니면 null
 
+카메라 화면은 같은 포트로 JPEG 그대로 온다 (run_real만 보낸다).
 여기서 로봇으로 보내는 것은 없다.
 """
 
@@ -30,6 +31,7 @@ from twintilt.sim.maze_model import Maze
 
 LIVE_PORT = 8766
 STALE_SEC = 1.0
+JPEG_START = b"\xff\xd8"
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,8 @@ class LiveReceiver:
         self.last_error: str | None = None
         self._sample: LiveSample | None = None
         self._received = -math.inf
+        self._photo = b""
+        self._photo_received = -math.inf
 
     def latest(self) -> LiveSample | None:
         """마지막 메시지. 받은 지 STALE_SEC가 지났으면 None."""
@@ -115,6 +119,9 @@ class LiveReceiver:
                 break
             if sender not in self._allowed:
                 continue
+            if body.startswith(JPEG_START):
+                self._photo, self._photo_received = body, time.monotonic()
+                continue
             try:
                 self._sample = parse_message(body)
             except ValueError as error:
@@ -124,6 +131,11 @@ class LiveReceiver:
             self._received = time.monotonic()
         fresh = time.monotonic() - self._received < STALE_SEC
         return self._sample if fresh else None
+
+    def latest_photo(self) -> bytes | None:
+        """마지막 카메라 화면 (JPEG). 받은 지 STALE_SEC가 지났으면 None. latest가 읽어 둔 것을 준다."""
+        fresh = time.monotonic() - self._photo_received < STALE_SEC
+        return self._photo if fresh else None
 
     def close(self) -> None:
         self._socket.close()

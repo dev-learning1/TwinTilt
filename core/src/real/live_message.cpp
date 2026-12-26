@@ -81,8 +81,13 @@ LiveSender::~LiveSender() { ::close(fd_); }
 
 void LiveSender::Send(const LiveState& state) const {
   const std::string body = LiveMessageJson(state);
+  SendBytes(body.data(), body.size());
+  if (!state.photo.empty() && state.photo.size() <= kMaxPhotoBytes) SendBytes(state.photo.data(), state.photo.size());
+}
+
+void LiveSender::SendBytes(const void* data, size_t size) const {
   // 화면은 다음 메시지로 이어지므로 보내지 못한 것은 버린다
-  (void)::sendto(fd_, body.data(), body.size(), MSG_DONTWAIT | MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&to_), sizeof(to_));
+  (void)::sendto(fd_, data, size, MSG_DONTWAIT | MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&to_), sizeof(to_));
 }
 
 }  // namespace twintilt::real

@@ -54,7 +54,7 @@ if(FAIRINO_SDK_DIR AND EXISTS "${FAIRINO_SDK_DIR}/include/robot.h")
       target_include_directories(run_real PRIVATE tilt_speed)
       target_include_directories(run_real SYSTEM PRIVATE "${FAIRINO_SDK_DIR}/include")
       target_link_libraries(run_real
-        PRIVATE twintilt_core_cpp twintilt_board_pose twintilt_real_config twintilt_policy yaml-cpp opencv_videoio opencv_imgproc
+        PRIVATE twintilt_core_cpp twintilt_board_pose twintilt_real_config twintilt_policy yaml-cpp opencv_videoio opencv_imgcodecs opencv_imgproc
                 twintilt_warnings "${_fairino_lib}" pthread
       )
       get_filename_component(_ort_lib_dir "${ONNXRUNTIME_LIBRARY}" DIRECTORY)

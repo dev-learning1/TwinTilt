@@ -64,6 +64,17 @@ TEST(LiveSender, SendsToThisPcAndIgnoresAMissingReceiver) {
   const ssize_t n = ::recv(fd, body, sizeof(body), 0);
   ASSERT_GT(n, 0);
   EXPECT_EQ(std::string(body, static_cast<size_t>(n)), LiveMessageJson(Full()));
+  // 카메라 화면은 JSON 뒤에 따로 온다. 너무 크면 JSON만 온다
+  LiveState with_photo = Full();
+  with_photo.photo = {0xFF, 0xD8, 1, 2, 3};
+  sender.Send(with_photo);
+  EXPECT_EQ(::recv(fd, body, sizeof(body), 0), static_cast<ssize_t>(LiveMessageJson(Full()).size()));
+  ASSERT_EQ(::recv(fd, body, sizeof(body), 0), 5);
+  EXPECT_EQ(static_cast<unsigned char>(body[1]), 0xD8);
+  with_photo.photo.assign(LiveSender::kMaxPhotoBytes + 1, 0);
+  sender.Send(with_photo);
+  EXPECT_GT(::recv(fd, body, sizeof(body), 0), 5);
+  EXPECT_LT(::recv(fd, body, sizeof(body), MSG_DONTWAIT), 0);
   ::close(fd);
   for (int i = 0; i < 3; ++i) EXPECT_NO_THROW(sender.Send(Full()));
 }

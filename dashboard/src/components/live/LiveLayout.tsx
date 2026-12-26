@@ -17,6 +17,8 @@ interface LiveLayoutProps {
   ballSeen?: boolean;
   /** 정책이 미로를 푸는 중인지 */
   running?: boolean;
+  /** 지금 기울기를 아는지. 모르면 값 대신 '–'를 적는다 */
+  tiltKnown?: boolean;
   /** 기울기를 어디서 쟀는지 */
   tiltNote?: string;
   /** 텔레메트리 아래에 붙는 패널 (카메라 등) */
@@ -33,6 +35,7 @@ export function LiveLayout({
   history,
   ballSeen = true,
   running = true,
+  tiltKnown = true,
   tiltNote,
   children,
 }: LiveLayoutProps) {
@@ -45,10 +48,10 @@ export function LiveLayout({
           <ArmJointsPanel joints={joints} note={jointsNote} />
         </div>
         <aside className="column side-column" aria-label="텔레메트리">
-          <TiltPanel frame={frame} note={tiltNote} />
+          <TiltPanel frame={frame} known={tiltKnown} note={tiltNote} />
           <BallPanel frame={frame} seen={ballSeen} />
           <EpisodePanel frame={frame} running={running} />
-          <TiltHistoryPanel history={history} />
+          <TiltHistoryPanel history={history} current={tiltKnown} />
           {children}
         </aside>
       </main>

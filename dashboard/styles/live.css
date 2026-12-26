@@ -75,6 +75,8 @@
   background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; font-size: 15px;
 }
 
+.notice.compact { gap: 4px; max-width: 250px; padding: 12px 16px; font-size: 13px; text-align: center; }
+
 .joints { min-width: 560px; }
 .joints tbody tr:last-child > * { border-bottom: 0; }
 

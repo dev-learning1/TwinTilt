@@ -45,7 +45,7 @@
 // 두 팔이 판을 서로 밀거나 판이 걸린 것이므로, 멈춘 뒤에는 원인을 확인하고 다시 시작한다. 수평으로 되돌리지 않는다.
 // --torque-limit-scale(기본 1, (0, 1])은 한계에 곱한다. 정말 멈추는지 확인할 때 줄여서 쓴다 (예: 0.3).
 // 에피소드의 최대 차이(한계 대비 비율)는 episodes.csv의 max_torque_ratio 열에 남는다.
-// 라이브 트윈 (--live-port, 기본 8766, 0이면 보내지 않는다): 카메라를 연 뒤부터 두 팔, IMU 기울기, 공, 에피소드 시간을 대시보드로 보낸다.
+// 라이브 트윈 (--live-port, 기본 8766, 0이면 보내지 않는다): 카메라를 연 뒤부터 두 팔, IMU 기울기, 공, 에피소드 시간, 카메라 화면을 대시보드로 보낸다.
 // 별도 스레드가 이미 읽어 둔 값을 복사해 보내기만 하고, 보내지 못해도 로봇은 그대로 움직인다.
 // 다른 PC의 대시보드로 보내려면 --live-host <그 PC의 IP>를 준다 (받는 PC의 설정은 dashboard/README.md).
 // 비상정지는 사람이 잡는다. Ctrl+C를 누르면 판을 수평으로 되돌린 뒤 끝낸다.
@@ -70,6 +70,9 @@
 #include <vector>
 
 #include <unistd.h>
+
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "arm.hpp"
 #include "live_arms.hpp"
@@ -259,7 +262,7 @@ std::string CheckTorque(real::TorqueGuard& guard, const Arm (&arm)[2], const io:
 class LiveSensors {
  public:
   // imu_zero_deg는 지금 IMU 영점을 잡은 자세의 기울기 (중력 기준 수평에서 pitch, roll) [°]
-  LiveSensors(const vision::BoardTiltCamera& camera, const sensing::ImuSerialReader& imu, const Eigen::Vector2d& imu_zero_deg) : camera_(camera), imu_(imu), imu_zero_deg_(imu_zero_deg) {}
+  LiveSensors(vision::BoardTiltCamera& camera, const sensing::ImuSerialReader& imu, const Eigen::Vector2d& imu_zero_deg) : camera_(camera), imu_(imu), imu_zero_deg_(imu_zero_deg) {}
 
   // IMU 영점을 다시 잡는 동안에는 마지막 기울기를 그대로 보낸다 (영점이 바뀌는 순간 화면의 판이 튀지 않게)
   void HoldTilt() { SetImuZero(std::nullopt); }
@@ -285,10 +288,22 @@ class LiveSensors {
     live.episode_sec.reset();
     const double start = episode_start_;
     if (!std::isnan(start)) live.episode_sec = std::max(0.0, now - start);
+    live.photo.clear();
+    if (++fills_ % kPhotoEvery != 0) return;
+    const cv::Mat frame = camera_.TakeFrame();
+    if (frame.empty()) return;
+    const double scale = std::min(1.0, kPhotoWidth / frame.cols);
+    cv::Mat small;
+    cv::resize(frame, small, {}, scale, scale, cv::INTER_AREA);
+    cv::imencode(".jpg", small, live.photo, {cv::IMWRITE_JPEG_QUALITY, 75});
   }
 
  private:
-  const vision::BoardTiltCamera& camera_;
+  static constexpr int kPhotoEvery = 2;      // 신호 두 번에 화면 한 장 (초당 약 15장)
+  static constexpr double kPhotoWidth = 640;  // 줄여 보낸다. 원본은 UDP 메시지 하나를 넘을 수 있다
+
+  vision::BoardTiltCamera& camera_;
+  int fills_ = 0;
   const sensing::ImuSerialReader& imu_;
   std::mutex mutex_;
   std::optional<Eigen::Vector2d> imu_zero_deg_;

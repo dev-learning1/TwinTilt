@@ -1,5 +1,6 @@
 import { LiveLayout } from '../components/live/LiveLayout';
 import { MujocoCameraPanel } from '../components/live/MujocoCameraPanel';
+import { RealCameraPanel } from '../components/live/RealCameraPanel';
 import { MujocoViewport } from '../components/twin/MujocoViewport';
 import type { LiveOptions } from '../domain/LiveOptions';
 import type { GripperState, LiveState } from '../domain/live';
@@ -14,9 +15,12 @@ interface RealTwinPageProps {
 
 const gripperText = ({ pct, held }: GripperState) => `${Math.round(pct)}% ${held ? '잡음' : '안 잡음'}`;
 
+const NO_CAMERA = { title: '카메라 신호 없음', body: 'run_real이 켜져 있을 때 나옵니다.' };
+
 /** 실물의 지금 상태를 MuJoCo로 보여 주는 디지털 트윈. 신호가 없으면 시뮬레이션으로 대신하지 않고 알린다. */
 export function RealTwinPage({ options, state, online, error }: RealTwinPageProps) {
   const { live } = state;
+  const tiltKnown = online && live.connected && (live.arms || live.tiltFrom === 'imu');
   const waiting = {
     title: '실물 로봇의 신호가 없습니다',
     body: '로봇 상태를 보내는 프로그램을 켜면 바로 보입니다. 지금 그림은 실물의 지금 모습이 아닙니다.',
@@ -56,17 +60,23 @@ export function RealTwinPage({ options, state, online, error }: RealTwinPageProp
       }
       joints={state.joints}
       jointsNote={live.arms ? '실물 로봇에서 지금 측정한 값' : '신호 없음 · 마지막 값'}
-      tiltNote={live.tiltFrom === 'imu' ? 'IMU로 측정' : '팔 관절각으로 계산'}
+      tiltKnown={tiltKnown}
+      tiltNote={!tiltKnown ? '신호 없음' : live.tiltFrom === 'imu' ? 'IMU로 측정' : '팔 관절각으로 계산'}
       frame={state}
       history={state.history}
     >
-      <MujocoCameraPanel
-        url={LIVE_URL}
-        ball={live.ballSeen ? state.ball : null}
-        online={online}
-        instance={state.instance}
-        aside="MuJoCo 화면"
-      />
+      {live.camera ? (
+        <RealCameraPanel url={LIVE_URL} ball={live.ballSeen ? state.ball : null} online={online} instance={state.instance} />
+      ) : (
+        <MujocoCameraPanel
+          url={LIVE_URL}
+          ball={live.ballSeen ? state.ball : null}
+          online={online}
+          instance={state.instance}
+          aside="MuJoCo 화면"
+          notice={NO_CAMERA}
+        />
+      )}
     </LiveLayout>
   );
 }

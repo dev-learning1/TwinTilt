@@ -20,6 +20,8 @@ export interface LiveState extends MujocoState {
     /** 팔 신호가 없으면 null */
     grippers: Record<Side, GripperState> | null;
     ballSeen: boolean;
+    /** 실제 카메라 화면이 들어오는지 */
+    camera: boolean;
     tiltFrom: 'imu' | 'joints';
     /** 정책이 미로를 푸는 중인지 */
     running: boolean;
@@ -30,5 +32,5 @@ export interface LiveState extends MujocoState {
 
 export const EMPTY_LIVE: LiveState = {
   ...EMPTY_STATE,
-  live: { connected: false, arms: false, held: false, grippers: null, ballSeen: false, tiltFrom: 'joints', running: false, error: null },
+  live: { connected: false, arms: false, held: false, grippers: null, ballSeen: false, camera: false, tiltFrom: 'joints', running: false, error: null },
 };

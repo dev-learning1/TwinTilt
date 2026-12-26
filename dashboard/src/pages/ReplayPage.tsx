@@ -46,7 +46,7 @@ export function ReplayPage({ state, online, error, episodes, onControl }: Replay
       history={state.history}
     >
       {replay.video ? (
-        <RealCameraPanel ball={state.ball} online={online} instance={state.instance} />
+        <RealCameraPanel url={REPLAY_URL} ball={state.ball} online={online} instance={state.instance} />
       ) : (
         <MujocoCameraPanel url={REPLAY_URL} ball={state.ball} online={online} instance={state.instance} aside="MuJoCo 화면 · 이 판은 실제 영상 없음" />
       )}

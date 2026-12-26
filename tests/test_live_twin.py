@@ -185,3 +185,17 @@ def test_receiver_takes_only_the_named_pc():
     receiver.close()
     with pytest.raises(ValueError):
         LiveReceiver(0, allow_from="other-pc")
+
+
+def test_receiver_keeps_photos_apart_from_messages(monkeypatch):
+    receiver = LiveReceiver(0)
+    photo = live_twin.JPEG_START + b"photo"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.sendto(b'{"source": "run_real"}', ("127.0.0.1", receiver.port))
+        sender.sendto(photo, ("127.0.0.1", receiver.port))
+    time.sleep(0.02)
+    assert receiver.latest().source == "run_real" and receiver.last_error is None
+    assert receiver.latest_photo() == photo
+    monkeypatch.setattr(live_twin, "STALE_SEC", 0.0)
+    assert receiver.latest_photo() is None
+    receiver.close()

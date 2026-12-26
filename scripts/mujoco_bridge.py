@@ -212,6 +212,8 @@ class LiveSource:
     def step(self) -> dict:
         self.t += self.period
         mirror, sample = self.mirror, self.receiver.latest()
+        photo = self.receiver.latest_photo()
+        self.images = {"real": photo} if photo else {}
         if sample:
             mirror.apply(sample)
             self.history.append(_tilt(mirror.tilt_rad))
@@ -238,6 +240,7 @@ class LiveSource:
                 "held": mirror.held,
                 "grippers": _grippers(sample),
                 "ballSeen": seen,
+                "camera": photo is not None,
                 "tiltFrom": "imu" if imu else "joints",
                 "running": sample is not None and sample.episode_sec is not None,
                 "error": self.receiver.last_error,

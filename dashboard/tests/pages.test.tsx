@@ -64,6 +64,16 @@ describe('pages', () => {
     const waiting = page({});
     expect(waiting).toContain('실물 로봇의 신호가 없습니다');
     expect(waiting).toContain('api/live/view.mjpg');
+    // 카메라 신호가 없으면 MuJoCo 그림 위에 안내판을 띄우고, 기울기는 마지막 값을 적지 않는다
+    expect(waiting).toContain('카메라 신호 없음');
+    expect(waiting).toContain('api/live/top.mjpg');
+    expect(waiting).toContain('Pitch 신호 없음');
+    expect(waiting).not.toContain('정상');
+    const filmed = page({ connected: true, arms: true, camera: true });
+    expect(filmed).toContain('api/live/real.mjpg');
+    expect(filmed).not.toContain('카메라 신호 없음');
+    expect(filmed).not.toContain('api/live/top.mjpg');
+    expect(filmed).toContain('정상');
     const held = page({ connected: true, arms: true, held: true });
     expect(held).not.toContain('신호가 없습니다');
     expect(held).toContain('판 잡음');
