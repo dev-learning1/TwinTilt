@@ -137,4 +137,6 @@
 .episode.failed { color: var(--warn); }
 .episode[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .play { min-width: 88px; font-weight: 600; }
+.play[aria-pressed='true'] { background: var(--accent); color: var(--bg); }
+.play:disabled { opacity: 0.4; cursor: not-allowed; }
 .replay-row input[type='range'] { flex: 1 1 200px; accent-color: var(--accent); }

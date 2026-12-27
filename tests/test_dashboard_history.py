@@ -57,3 +57,11 @@ def test_retrain_with_same_name_keeps_both(tmp_path):
     result = history.sync(runs, store)
     assert sorted(r["success"] for r in result["runs"]) == [0.5, 1.0]
     assert "reward.smooth_coef 0.01 → 0.003" in result["changes"][0]["detail"]
+
+
+def test_policy_without_training_log_is_not_listed(tmp_path):
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    path = _train(runs)
+    for file in path.glob("events.out.tfevents.*"):
+        file.unlink()
+    assert history.sync(runs, store)["runs"] == []

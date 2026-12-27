@@ -7,7 +7,7 @@ import { LivePage } from '../src/pages/LivePage';
 import { MujocoLivePage } from '../src/pages/MujocoLivePage';
 import { RealTwinPage } from '../src/pages/RealTwinPage';
 import { ReplayPage } from '../src/pages/ReplayPage';
-import { EMPTY_STATE } from '../src/domain/mujoco';
+import { EMPTY_SIM, type SimState } from '../src/domain/sim';
 import { EMPTY_LIVE, type LiveState } from '../src/domain/live';
 import { EMPTY_REPLAY } from '../src/domain/replay';
 import { record } from './fixtures';
@@ -43,12 +43,36 @@ describe('pages', () => {
   it('MuJoCo 화면은 연결된 뒤에 영상을 받고, 끊기면 알려 준다', () => {
     const page = (online: boolean, error: string | null) =>
       renderToStaticMarkup(
-        <MujocoLivePage options={new LiveOptions()} state={{ ...EMPTY_STATE, run: 'G1' }} online={online} error={error} />,
+        <MujocoLivePage options={new LiveOptions()} state={{ ...EMPTY_SIM, run: 'G1' }} online={online} error={error} onControl={() => {}} />,
       );
     expect(page(true, null)).toContain('api/mujoco/view.mjpg');
     expect(page(true, null)).toContain('api/mujoco/top.mjpg');
     expect(page(false, '실패')).not.toContain('mjpg');
     expect(page(false, '실패')).toContain('연결할 수 없습니다');
+  });
+
+  it('시뮬레이션은 불러온 정책만 시작할 수 있고, 실행 중일 때만 멈출 수 있다', () => {
+    const page = (play: Partial<SimState['play']>) =>
+      renderToStaticMarkup(
+        <MujocoLivePage
+          options={new LiveOptions()}
+          state={{ ...EMPTY_SIM, episodes: 3, successes: 2, play: { ...EMPTY_SIM.play, policies: { ppo: { run: 'ppo_s1' }, mappo: { error: '파일 없음' } }, ...play } }}
+          online
+          error={null}
+          onControl={() => {}}
+        />,
+      ).replaceAll('<!-- -->', '');
+    const disabled = (html: string, text: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${text}</button>`).test(html);
+    const waiting = page({});
+    expect(waiting).toContain('PPO 시작');
+    expect(disabled(waiting, 'PPO 시작')).toBe(false);
+    expect(disabled(waiting, 'MAPPO 시작')).toBe(true);
+    expect(waiting).toContain('MAPPO: 파일 없음');
+    expect(disabled(waiting, '정지')).toBe(true);
+    const running = page({ algo: 'ppo', running: true, lastSec: 8.5, actionScale: 0.45 });
+    expect(running).toContain('PPO 다시 시작');
+    expect(running).toContain('PPO 실행 중 · 성공 2 / 3판 · 직전 판 8.5초');
+    expect(disabled(running, '정지')).toBe(false);
   });
 
   it('라이브 트윈은 신호가 없으면 알리고, 공은 보일 때만 위치를 적는다', () => {

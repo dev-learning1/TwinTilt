@@ -66,6 +66,8 @@ def archive_runs(runs_root: Path, store: Path) -> dict[str, Path]:
     sources: dict[str, Path] = {}
     for config in sorted(runs_root.rglob(CONFIG_FILE)):
         source = config.parent
+        if not _event_names(source):
+            continue  # 학습 기록 없이 받은 정책 (configs/sim_play.yaml)
         base = source.relative_to(runs_root).as_posix()
         run_id, n = base, 1
         while not _same_run(source, store / "logs" / run_id):

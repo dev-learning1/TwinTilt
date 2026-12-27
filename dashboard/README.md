@@ -1,8 +1,9 @@
 # TwinTilt 대시보드
 
-FR5 양팔 미로판의 상태를 보여 주는 **읽기 전용** 화면이다. React 18 + TypeScript + Vite.
+FR5 양팔 미로판의 상태를 보여 주는 화면이다. **실물 로봇에는 명령을 보내지 않는다.** React 18 + TypeScript + Vite.
 
 > **라이브 트윈 화면은 실물 로봇의 지금 상태**를 MuJoCo로 그린다. 로봇에 명령을 보내지 않으며, 신호가 없으면 없다고 알린다.
+> **시뮬레이션 화면은 PPO·MAPPO 정책을 시작하고 멈춘다.** 시뮬레이션 안에서만 움직인다.
 > **실물 기록 화면은 `run_real`이 남긴 기록**(`captures/run_real/`)을 다시 그린다. 이 화면도 로봇에 연결하지 않는다.
 > **학습 기록 화면은 실제 TensorBoard 기록**(`runs/`)이다.
 
@@ -34,14 +35,24 @@ FR5 양팔 미로판의 상태를 보여 주는 **읽기 전용** 화면이다. 
 
 ## 정책 시뮬레이션 (`/?source=sim`)
 
-`/?source=sim`을 열면 `scripts/mujoco_bridge.py`가 자동으로 뜬다
-(`server/mujocoApi.js`). `runs/`에서 지금 `ENV_VERSION`으로 학습한 정책 중 커리큘럼 단계가 가장 높고
-가장 최근인 best(PPO `best.zip`, MAPPO `best.pt`)가 학습 환경에서 실제 미로(3단계)를 풀고,
-FR5 두 팔 모델이 그 판 자세를 IK로 따라간다. 1·2단계만 학습한 정책은 그 단계의 미로를 푼다.
+머리글의 "시뮬레이션"을 누르면 `scripts/mujoco_bridge.py`가 자동으로 뜬다 (`server/mujocoApi.js`).
+**PPO 시작**이나 **MAPPO 시작**을 누르면 그 정책이 학습 환경에서 실제 미로(3단계)를 풀고, FR5 두 팔 모델이 판 자세를 IK로 따라간다.
+**정지**를 누를 때까지 판을 되풀이하며, 다른 정책을 누르면 바로 바뀐다. 시작할 때마다 성공 수를 0으로 되돌리고, 공의 출발 위치는 매번 같은 순서로 나온다.
+화면을 여러 개 열면 같은 실행을 함께 본다.
+
+실행할 정책과 행동 크기는 `configs/sim_play.yaml`에 있다. 관문 3 실물 시험과 같은 정책(PPO 시드 1, MAPPO 시드 0), 같은 행동 크기(0.45)다.
+`runs/`는 git에 없으므로 파일이 없는 정책은 버튼이 꺼지고 까닭이 나온다. 받은 정책은 아래처럼 넣고 `npm run dev`를 다시 켠다.
+
+```
+runs/mappo/env-v3/mappo-curriculum-dr_s0/config.yaml
+runs/mappo/env-v3/mappo-curriculum-dr_s0/checkpoints/best.pt
+```
+
+도메인 랜덤화를 끈 보여 주기용이다. 화면의 성공 수를 평가 결과로 쓰지 않는다.
 팔의 움직임은 표시용이며 물리 계산이 아니다.
 EGL 오프스크린 렌더링이 필요하다. 보는 화면이 없으면 멈춘다.
 
-보고 싶은 정책을 고르려면 실행할 때 파일을 준다. 학습 중인 실행의 정책이 골라지는 것을 피할 때도 쓴다.
+다른 정책을 보려면 실행할 때 파일을 준다. 그 정책 하나를 행동 크기 1.0으로 바로 시작한다. 1·2단계만 학습한 정책은 그 단계의 미로를 푼다.
 
 ```bash
 TWINTILT_POLICY=$PWD/../runs/ppo/env-v3/<실행>/checkpoints/best.zip npm run dev
