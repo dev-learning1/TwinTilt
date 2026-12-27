@@ -10,7 +10,9 @@ import { ReplayPage } from '../src/pages/ReplayPage';
 import { EMPTY_SIM, type SimState } from '../src/domain/sim';
 import { EMPTY_LIVE, type LiveState } from '../src/domain/live';
 import { EMPTY_REPLAY } from '../src/domain/replay';
+import { RealControls, type RealControlsProps } from '../src/components/live/RealControls';
 import { TrainPanel, type TrainPanelProps } from '../src/components/live/TrainPanel';
+import type { RealPhase } from '../src/domain/real';
 import type { TrainJob } from '../src/domain/train';
 import { record } from './fixtures';
 
@@ -18,6 +20,7 @@ const live = (search: string) =>
   renderToStaticMarkup(<LivePage options={new LiveOptions(search)} source={new MockTwinSource()} />);
 
 const training: TrainPanelProps = { state: null, error: null, busy: false, send: () => {}, following: null, onFollow: () => {} };
+const robot: RealControlsProps = { state: { policies: { ppo: { error: null } }, maxEpisodes: 20, session: null }, online: true, error: null, busy: false, send: () => {} };
 const defaults = {
   algos: { ppo: { lr: 0.0003 }, mappo: { lr: 0.0003 } },
   totalSteps: { ppo: 5_000_000, mappo: 5_000_000 },
@@ -120,6 +123,25 @@ describe('pages', () => {
     expect(followed).not.toContain('학습을 시작하는 중');
   });
 
+  it('실물 시작은 확인 전에는 꺼져 있고, 공을 기다릴 때만 판을 시작할 수 있다', () => {
+    const panel = (phase?: RealPhase) => {
+      const session = phase ? { algo: 'ppo', episodes: 3, episode: 1, phase, stopping: false, held: phase === 'fail', results: [], warnings: [], error: null, log: [] } : null;
+      return renderToStaticMarkup(<RealControls {...robot} state={{ ...robot.state!, session }} />);
+    };
+    expect(panel()).toMatch(/disabled=""[^>]*>PPO 실물 시작/);
+    expect(panel('place')).toContain('잡고 들기');
+    expect(panel('fail')).toContain('판 내려놓기');
+    expect(panel('done')).not.toContain('판 내려놓기');
+    expect(panel('ball')).toContain('이 판 시작');
+    expect(panel('ball')).not.toContain('지금 자리에서');
+    expect(panel('far')).toContain('지금 자리에서');
+    for (const phase of ['home', 'grip', 'prepare', 'run', 'finish', 'lower'] as const) {
+      expect(panel(phase)).toContain('정지');
+      expect(panel(phase)).not.toContain('이 판 시작');
+      expect(panel(phase)).not.toContain('실물 시작');
+    }
+  });
+
   it('라이브 트윈은 신호가 없으면 알리고, 공은 보일 때만 위치를 적는다', () => {
     const page = (live: Partial<LiveState['live']>) =>
       renderToStaticMarkup(
@@ -128,6 +150,7 @@ describe('pages', () => {
           state={{ ...EMPTY_LIVE, run: 'run_real', ball: { x: 12.3, y: 4 }, live: { ...EMPTY_LIVE.live, ...live } }}
           online
           error={null}
+          robot={robot}
         />,
       );
     const waiting = page({});

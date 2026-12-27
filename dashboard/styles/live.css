@@ -158,3 +158,13 @@
 .train-check input { accent-color: var(--accent); }
 .train-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .train-job { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* 실물 실행 */
+.real-episodes { display: flex; align-items: center; gap: 8px; }
+.real-episodes input {
+  width: 72px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--bg-deep); color: var(--ink); font: inherit; font-size: 13px;
+}
+.action.real-stop { min-width: 88px; background: var(--error); color: var(--bg); }
+.real-log summary { cursor: pointer; font-size: 13px; color: var(--soft); }
+.real-log pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

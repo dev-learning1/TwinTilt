@@ -5,7 +5,9 @@ import { MockTwinSource } from './domain/MockTwinSource';
 import { EMPTY_LIVE } from './domain/live';
 import { LIVE_URL, MUJOCO_URL } from './domain/mujoco';
 import { EMPTY_SIM } from './domain/sim';
+import type { RealAction, RealState } from './domain/real';
 import type { TrainAction } from './domain/train';
+import { useActionApi } from './hooks/useActionApi';
 import { useMujoco } from './hooks/useMujoco';
 import { useTraining } from './hooks/useTraining';
 import { mount } from './mount';
@@ -16,7 +18,8 @@ import { RealTwinPage } from './pages/RealTwinPage';
 const options = new LiveOptions(location.search);
 
 function RealApp() {
-  return <RealTwinPage options={options} {...useMujoco(LIVE_URL, EMPTY_LIVE)} />;
+  const robot = useActionApi<RealState, RealAction>('api/real', 500);
+  return <RealTwinPage options={options} {...useMujoco(LIVE_URL, EMPTY_LIVE)} robot={robot} />;
 }
 
 /** 다음 상태 요청(0.1초 뒤)에서 결과가 보이므로 응답은 쓰지 않는다. */
