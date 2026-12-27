@@ -20,7 +20,7 @@
 - /state      판 기울기, 공 위치, 관절각 (JSON)
 - /episodes   기록 목록 (JSON, 기록 재생에서만)
 - /control    기록 재생 조작: ?episode=<실행>/<번호>, ?t=<초>, ?paused=0|1
-              정책 재생 조작: ?start=ppo|mappo, ?stop=1
+              정책 재생 조작: ?start=ppo|mappo, ?run=<algo>/env-v<N>/<실행>, ?follow=<같은 형식>, ?stop=1
 
 실물 로봇에는 아무것도 보내지 않는다. 화면을 보는 쪽이 없으면 멈춘다.
 """
@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -44,7 +45,13 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 import numpy as np
 
 from twintilt.envs.env_multi import AGENTS
-from twintilt.rl.playback import PolicyEpisodes, load_play_config
+from twintilt.rl.playback import (
+    PolicyEpisodes,
+    TrainingEpisodes,
+    find_run_policy,
+    last_checkpoint,
+    load_play_config,
+)
 from twintilt.sim.fr5_mirror import DualArmMirror, RealArmMirror
 from twintilt.sim.fr5_render import CAMERA_TARGETS, MirrorRenderer
 from twintilt.sim.live_twin import LIVE_PORT, LiveMirror, LiveReceiver, LiveSample
@@ -70,18 +77,16 @@ class PolicySource:
     ) -> None:
         """
         Args:
-            players: 알고리즘 → 정책. 모두 같은 미로를 풀어야 한다.
+            players: 알고리즘 → 정책.
             errors: 알고리즘 → 정책을 불러오지 못한 까닭.
             autostart: 기다리지 않고 첫 정책을 바로 시작한다.
-
-        Raises:
-            ValueError: 정책마다 미로가 다를 때.
         """
         self.players, self.errors = players, errors or {}
-        mazes = [player.maze for player in players.values()]
-        self.maze = mazes[0] if mazes else load_maze(REAL_MAZE)
-        if any(maze != self.maze for maze in mazes):
-            raise ValueError("정책마다 푸는 미로가 달라 한 화면에 그릴 수 없습니다")
+        self.maze = load_maze(REAL_MAZE)
+        # 학습 기록에서 고른 실행 (runs/ 아래 경로). 두 정책에 더해 하나만 둔다
+        self.picked: str | None = None
+        # 따라갈 학습이 첫 정책을 저장하기를 기다리는 파일
+        self._waiting: Path | None = None
         self.name = ", ".join(player.run for player in players.values()) or "정책 없음"
         self.period = next((p.period for p in players.values()), 0.05)
         self.mirror = DualArmMirror(self.maze)
@@ -102,7 +107,7 @@ class PolicySource:
         )
 
     def control(self, query: dict[str, list[str]]) -> None:
-        """?start=<알고리즘> 또는 ?stop=1.
+        """?start=<policies의 키>, ?run=<runs/ 아래 실행 경로>(best를 시작), ?follow=<실행 경로>(학습을 따라감) 또는 ?stop=1.
 
         Raises:
             KeyError: 불러오지 못한 정책일 때.
@@ -110,24 +115,84 @@ class PolicySource:
         """
         if "start" in query:
             self.start(query["start"][0])
+        elif "run" in query:
+            self.pick(query["run"][0])
+        elif "follow" in query:
+            self.follow(query["follow"][0])
         elif "stop" in query:
             with self._lock:
-                self.running = False
+                self.running, self._waiting = False, None
         else:
             raise ValueError(f"모르는 조작입니다: {sorted(query)}")
+
+    def pick(self, run: str) -> None:
+        """학습한 실행의 best 정책을 불러와 시작한다. 실패하면 까닭을 errors에 남긴다."""
+        with self._lock:
+            self._clear_picked(run)
+            self._play(
+                run,
+                lambda: PolicyEpisodes(find_run_policy(run), load_play_config()[1]),
+            )
+
+    def follow(self, run: str) -> None:
+        """학습 중인 실행을 따라간다. 첫 정책이 저장될 때까지 기다린다.
+
+        Raises:
+            ValueError: 실행 경로의 형식이 아닐 때.
+        """
+        file = last_checkpoint(run)
+        with self._lock:
+            self._clear_picked(run)
+            self._waiting = file
+
+    def _clear_picked(self, run: str) -> None:
+        if self.picked is not None:
+            self.players.pop(self.picked, None)
+            self.errors.pop(self.picked, None)
+        self.picked, self._waiting = run, None
+        self.algo, self.running = None, False
+        self._clear()
+
+    def _play(self, run: str, load: Callable[[], PolicyEpisodes]) -> None:
+        try:
+            self.players[run] = load()
+        except (OSError, ValueError) as error:
+            self.errors[run] = str(error)
+        else:
+            self.algo, self.running = run, True
 
     def start(self, algo: str) -> None:
         with self._lock:
             self.players[algo].restart()
-            self.algo, self.running = algo, True
+            self.algo, self.running, self._waiting = algo, True, None
             self._clear()
 
     def step(self) -> dict:
         with self._lock:
             return self._step()
 
+    def _training(self) -> dict | None:
+        """따라가는 학습의 진행. 첫 정책을 기다리는 동안 step은 None이다."""
+        if self._waiting is not None:
+            return {"run": self.picked, "step": None, "level": None}
+        player = self.players.get(self.algo)
+        if not isinstance(player, TrainingEpisodes):
+            return None
+        return {
+            "run": self.algo,
+            "step": player.global_step,
+            "level": player.level.label,
+        }
+
     def _step(self) -> dict:
+        if self._waiting is not None and self._waiting.is_file():
+            file, self._waiting = self._waiting, None
+            self._play(self.picked, lambda: TrainingEpisodes(file))
         player = self.players[self.algo] if self.algo else None
+        if player is not None and player.maze != self.maze:
+            # 1·2단계만 학습한 정책은 미로가 다르다. simulate가 새 모델로 렌더러를 다시 만든다
+            self.maze = player.maze
+            self.mirror = DualArmMirror(self.maze)
         if player is None:
             tilt_rad, velocity = np.zeros(2), (0.0, 0.0)
             position = (*self.maze.start_m, self.maze.ball_radius_m)
@@ -160,6 +225,7 @@ class PolicySource:
             "play": {
                 "algo": self.algo,
                 "running": self.running,
+                "training": self._training(),
                 "lastSec": player.last_episode_sec if player else None,
                 "actionScale": player.action_scale if player else None,
                 "policies": {
@@ -394,6 +460,9 @@ def simulate(source: PolicySource | ReplaySource | LiveSource, frames: Frames) -
             next_tick = time.monotonic()
             continue
         state = {"instance": instance, **source.step()}
+        if source.mirror is not renderer.mirror:
+            renderer.close()
+            renderer = MirrorRenderer(source.mirror)
         frames.publish(
             renderer.render(frames.camera, frames.target) | source.images, state
         )

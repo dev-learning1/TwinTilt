@@ -65,3 +65,14 @@ def test_policy_without_training_log_is_not_listed(tmp_path):
     for file in path.glob("events.out.tfevents.*"):
         file.unlink()
     assert history.sync(runs, store)["runs"] == []
+
+
+def test_only_runs_with_a_best_policy_are_playable(tmp_path):
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    path = _train(runs)
+    assert not history.sync(runs, store)["runs"][0]["playable"]
+    (path / "checkpoints").mkdir()
+    (path / "checkpoints" / "best.pt").write_bytes(b"")
+    assert history.sync(runs, store)["runs"][0]["playable"]
+    shutil.rmtree(path)
+    assert not history.sync(runs, store)["runs"][0]["playable"]

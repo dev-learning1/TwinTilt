@@ -1,4 +1,4 @@
-import type { SimState } from '../../domain/sim';
+import { policyLabel, type SimState } from '../../domain/sim';
 import { Panel } from '../Panel';
 
 interface SimControlsProps {
@@ -24,7 +24,7 @@ export function SimControls({ state: { episodes, successes, play }, online, onCo
             title={error ?? run}
             onClick={() => onControl({ start: algo })}
           >
-            {algo.toUpperCase()} {play.running && play.algo === algo ? '다시 시작' : '시작'}
+            {policyLabel(algo)} {play.running && play.algo === algo ? '다시 시작' : '시작'}
           </button>
         ))}
         <button type="button" className="play" disabled={!online || !play.running} onClick={() => onControl({ stop: '1' })}>
@@ -32,12 +32,12 @@ export function SimControls({ state: { episodes, successes, play }, online, onCo
         </button>
         <span className="mono small-text">
           {play.algo
-            ? `${play.algo.toUpperCase()} ${play.running ? '실행 중' : '멈춤'} · 성공 ${successes} / ${episodes}판 · 직전 판 ${play.lastSec === null ? '–' : `${play.lastSec.toFixed(1)}초`}`
+            ? `${policyLabel(play.algo)} ${play.running ? '실행 중' : '멈춤'} · 성공 ${successes} / ${episodes}판 · 직전 판 ${play.lastSec === null ? '–' : `${play.lastSec.toFixed(1)}초`}`
             : '시작 버튼을 누르면 공을 출발점에 놓고 시작합니다'}
         </span>
       </div>
       {policies.map(([algo, { error }]) => error && (
-        <p key={algo} className="small-text warn">{algo.toUpperCase()}: {error}</p>
+        <p key={algo} className="small-text warn">{policyLabel(algo)}: {error}</p>
       ))}
     </Panel>
   );

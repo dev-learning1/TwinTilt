@@ -77,3 +77,55 @@ def test_missing_policy_cannot_start():
 def test_runs_without_any_policy():
     source = bridge.PolicySource({}, {"ppo": "없음", "mappo": "없음"})
     assert source.step()["run"] == ""
+
+
+def test_picks_a_trained_run_and_switches_the_maze(monkeypatch):
+    source = bridge.PolicySource({"ppo": FakePolicy("ppo_s1")})
+    source.step()
+    mirror = source.mirror
+    easy = FakePolicy("dash-a_s0")
+    easy.maze = curriculum_maze(1)
+    monkeypatch.setattr(bridge, "find_run_policy", lambda run: run)
+    monkeypatch.setattr(bridge, "PolicyEpisodes", lambda file, scale: easy)
+    source.control({"run": ["ppo/env-v3/dash-a_s0"]})
+    state = source.step()
+    assert state["run"] == "dash-a_s0" and state["play"]["running"]
+    assert source.mirror is not mirror and source.maze == easy.maze
+
+    def missing(run):
+        raise FileNotFoundError("정책이 없습니다")
+
+    monkeypatch.setattr(bridge, "find_run_policy", missing)
+    source.control({"run": ["ppo/env-v3/none_s0"]})
+    play = source.step()["play"]
+    assert not play["running"]
+    assert play["policies"] == {
+        "ppo": {"run": "ppo_s1"},
+        "ppo/env-v3/none_s0": {"error": "정책이 없습니다"},
+    }
+
+
+def test_follow_waits_for_the_first_policy(tmp_path, monkeypatch):
+    class FakeTraining(FakePolicy):
+        global_step = 2048
+        level = SimpleNamespace(label="1단계")
+
+    run, file = "ppo/env-v3/dash-a_s0", tmp_path / "last.zip"
+    monkeypatch.setattr(bridge, "TrainingEpisodes", FakeTraining)
+    monkeypatch.setattr(bridge, "last_checkpoint", lambda run: file)
+    source = bridge.PolicySource({"ppo": FakePolicy("ppo_s1")})
+    source.control({"follow": [run]})
+    play = source.step()["play"]
+    assert play["training"] == {"run": run, "step": None, "level": None}
+    assert not play["running"]
+    file.write_bytes(b"")
+    play = source.step()["play"]
+    assert play["training"] == {"run": run, "step": 2048, "level": "1단계"}
+    assert play["running"]
+    source.control({"start": ["ppo"]})
+    assert source.step()["play"]["training"] is None
+
+    file.unlink()
+    source.control({"follow": [run]})
+    source.control({"stop": ["1"]})
+    assert source.step()["play"]["training"] is None  # 기다리기를 그만둔다

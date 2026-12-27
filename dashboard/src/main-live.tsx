@@ -5,7 +5,9 @@ import { MockTwinSource } from './domain/MockTwinSource';
 import { EMPTY_LIVE } from './domain/live';
 import { LIVE_URL, MUJOCO_URL } from './domain/mujoco';
 import { EMPTY_SIM } from './domain/sim';
+import type { TrainAction } from './domain/train';
 import { useMujoco } from './hooks/useMujoco';
+import { useTraining } from './hooks/useTraining';
 import { mount } from './mount';
 import { LivePage } from './pages/LivePage';
 import { MujocoLivePage } from './pages/MujocoLivePage';
@@ -21,8 +23,22 @@ function RealApp() {
 const control = (query: Record<string, string>) =>
   void fetch(`${MUJOCO_URL}/control?${new URLSearchParams(query)}`).catch(() => {});
 
+// 학습 기록에서 "시뮬레이션에서 보기"로 왔으면 그 정책을 바로 시작한다
+if (options.source === 'sim' && options.run) control({ run: options.run });
+
+const follow = (run: string) => {
+  control({ follow: run });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
 function MujocoApp() {
-  return <MujocoLivePage options={options} {...useMujoco(MUJOCO_URL, EMPTY_SIM)} onControl={control} />;
+  const training = useTraining();
+  // 학습을 시작하거나 이어서 하면 화면이 바로 그 학습을 따라간다
+  const send = async (action: TrainAction, request?: object) => {
+    const next = await training.send(action, request);
+    if (next?.job && action !== 'stop') follow(next.job.run);
+  };
+  return <MujocoLivePage options={options} {...useMujoco(MUJOCO_URL, EMPTY_SIM)} onControl={control} training={{ ...training, send, onFollow: follow }} />;
 }
 
 const PAGES = {
