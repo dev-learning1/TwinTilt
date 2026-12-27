@@ -67,6 +67,7 @@
 | - | 정책 내보내기 | Python | `scripts/export_onnx.py`, `twintilt/rl/export.py` | 라이브러리: PyTorch·SB3 정책을 ONNX로 변환. 입력 obs (B, 11), 출력 action (B, 4) |
 | 19 | 자동 평가 | Python | `scripts/evaluate.py` | 시뮬레이션 평가는 학습 환경(Python)을 그대로 쓴다 |
 | 20 | 비교 분석 | Python (노트북) | `analysis/analysis.ipynb` | 개발 효율: pandas·matplotlib |
+| - | 대시보드 | TypeScript·JavaScript (화면·서버), Python (MuJoCo 화면, 학습 실행) | `dashboard/`, `scripts/mujoco_bridge.py`, `scripts/train_job.py`, `scripts/sync_dashboard_history.py` | 라이브러리: 화면은 React. 개발 효율: 학습 환경과 학습 스크립트(Python)를 그대로 불러 쓴다. 실제 로봇에는 명령을 보내지 않는다 |
 
 ### 1.4 C++ ↔ Python 연결 [제안]
 
