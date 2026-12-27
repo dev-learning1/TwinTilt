@@ -113,6 +113,7 @@ TwinTilt/
 ├── scripts/                  # train_ppo · train_mappo · evaluate · export_onnx · real_maze_layout(실측 → real.yaml 벽 좌표)
 ├── tests/                    # pytest (C++·Python 결과 일치 시험 포함)
 │
+├── dashboard/                # 대시보드 (React·TypeScript 화면, Node 서버): 라이브 트윈, 시뮬레이션, 실물 기록, 학습 기록
 ├── ros/                      # ROS 2: FR5 드라이버 버전 고정(fr5_driver.repos)·설치(setup_fr5_driver.sh·patches/), twintilt_bringup(launch). ws/는 git 제외
 ├── assets/mjcf/              # MuJoCo 모델: maze_board.xml, fr5_dual.xml
 ├── configs/                  # 학습·환경·랜덤화·실제 로봇 설정 (yaml)
@@ -134,6 +135,7 @@ TwinTilt/
 | [`docs/maze_sim_top.png`](docs/maze_sim_top.png) | MuJoCo 미로판 모델(`assets/mjcf/maze_board.xml` + `configs/mazes/real.yaml`)을 천장 카메라(`top`)로 렌더링한 그림. 주황 공이 입구, 회색 원이 출구, 좌우 사각형이 손잡이(왼쪽 `arm_l`, 오른쪽 `arm_r`) |
 | [`docs/maze_sim_tilted.png`](docs/maze_sim_tilted.png) | 같은 모델을 아래쪽(-Y)에서 비스듬히 본 그림. pitch +8°, roll +5°로 기울여 공이 +X, +Y 구석으로 굴러간 상태(obs_spec 1절 부호 확인) |
 | [`docs/obs_spec.md`](docs/obs_spec.md) | 관측·행동·미로 데이터 형식 명세 (관문 1에서 확정) |
+| [`dashboard/README.md`](dashboard/README.md) | 대시보드 사용법: 실물 로봇 시작 순서와 안전, 시뮬레이션 실행, 새 학습, 기록 보기 |
 | [`CONVENTIONS.md`](CONVENTIONS.md) · [`COMMIT_RULES.md`](COMMIT_RULES.md) | 협업 컨벤션과 커밋 규칙 |
 
 ## 실행
@@ -191,7 +193,12 @@ python scripts/plot_ball_tilt.py ball_rows.csv   # 요약 출력과 ball_rows.pn
 ./build/core/apps/run_real plan --policy <경로>.onnx   # 움직이지 않음: 정책·설정·IK 범위 확인
 ./build/core/apps/run_real go --policy <경로>.onnx --episodes 10   # 공이 출발점에서 멀면 다시 놓을지 묻고, 판 roll이 밀리면 경고한다
 
-# 라이브 트윈: 두 팔의 지금 상태를 읽어 대시보드에 그대로 보여 준다 (로봇을 움직이지 않음. 대시보드는 dashboard/에서 npm run dev)
+# 대시보드 (http://127.0.0.1:8080/). 자세한 사용법은 dashboard/README.md
+#   라이브 트윈: 실물의 지금 상태를 보고, "실물 실행" 버튼으로 판 잡기 → 미로 풀기 → 내려놓기를 한다 (실제 로봇이 움직인다. 비상정지 버튼 대기 필수)
+#   시뮬레이션: PPO·MAPPO 정책을 실행하고, 설정을 바꿔 새로 학습한다 (로봇을 움직이지 않음)
+cd dashboard && npm ci && npm run dev
+
+# 라이브 트윈: 두 팔의 지금 상태를 읽어 대시보드에 그대로 보여 준다 (로봇을 움직이지 않음. 저장소 루트에서 실행)
 ./build/core/apps/live_reader   # 로봇은 연결을 하나만 받는다: 켜져 있으면 plate_ctl·run_real이 멈추므로 먼저 끈다. plate_ctl과 run_real go는 같은 신호를 직접 보낸다
 ./build/core/apps/plate_ctl session   # 연결을 유지한 채 grip·move·release를 한 줄씩 입력한다. 명령 사이에도 라이브 트윈이 끊기지 않는다. 카메라 화면도 보내므로(live_camera를 함께 켠다) run_real을 켜기 전에 quit으로 끝낸다
 

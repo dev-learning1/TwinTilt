@@ -26,7 +26,7 @@ function run(action, input = '') {
   });
 }
 
-async function readBody(request) {
+export async function readBody(request) {
   let body = '';
   for await (const chunk of request) {
     body += chunk;
