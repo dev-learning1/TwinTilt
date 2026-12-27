@@ -14,7 +14,7 @@ endif()
 # 거리맵(sim/distance_map.cpp), 관측 계산(obs/obs_builder.cpp), 행동 변환(control/tilt_action.cpp),
 # IK 제어기(control/ik_controller.cpp), 안전 기능(control/safety.cpp), 공 위치 칼만 필터(vision/ball_kalman.cpp),
 # 판 자세 → 픽셀·판 좌표 변환(vision/pinhole_board_projection.cpp),
-# 기울기 시험 프로필(control/tilt_profile.cpp), CSV 기록기(io/csv_log.cpp),
+# 기울기 시험 프로필(control/tilt_profile.cpp), PID 기준선(control/pid_path.cpp), CSV 기록기(io/csv_log.cpp),
 # OpenCR IMU 줄 파싱·판 기울기 상보 필터(sensing/imu_tilt.cpp)와 시리얼 읽기(sensing/imu_serial.cpp),
 # 실제 로봇 에피소드 판정(real/episode_judge.cpp)과 관절 토크 한계(real/torque_guard.cpp),
 # 대시보드의 라이브 트윈으로 보내는 신호(real/live_message.cpp)
@@ -26,6 +26,7 @@ add_library(twintilt_core_cpp STATIC
   src/control/ik_controller.cpp
   src/control/safety.cpp
   src/control/tilt_profile.cpp
+  src/control/pid_path.cpp
   src/io/csv_log.cpp
   src/sensing/imu_tilt.cpp
   src/sensing/imu_serial.cpp

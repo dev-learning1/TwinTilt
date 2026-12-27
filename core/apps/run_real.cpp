@@ -2,6 +2,7 @@
 //
 //   run_real plan --policy <정책>.onnx        # 로봇을 움직이지 않는다: 정책·미로·설정을 읽고 IK 범위와 판 든 높이를 확인
 //   run_real go --policy <정책>.onnx [--episodes N]
+//   run_real go --pid --action-scale 0.45 ...   # 정책 대신 PID 경로 추종 (비교 기준선, control/pid_path.hpp). 게인은 0.45에서 정했다
 //
 // 준비: plate_ctl로 판을 잡고(grip) 50 mm 든다(move --dz-mm 50, 12.23에 A·B가 정한 높이). IMU 영점은 든 상태에서 잡는다.
 //
@@ -77,6 +78,7 @@
 #include "real_setup.hpp"
 #include "twintilt/clock.hpp"
 #include "twintilt/control/ik_controller.hpp"
+#include "twintilt/control/pid_path.hpp"
 #include "twintilt/control/safety.hpp"
 #include "twintilt/control/tilt_action.hpp"
 #include "twintilt/io/csv_log.hpp"
@@ -120,7 +122,7 @@ struct Settings {
   double start_wait_sec = 15.0;   // Enter 뒤 공이 보이고 멈추기를 기다리는 시간
   int live_port = real::LiveSender::kDefaultPort;  // 라이브 트윈 신호를 보낼 곳. 0이면 보내지 않는다
   std::string live_host;
-  std::string policy_path;
+  std::string policy_path;  // 비어 있으면 PID
   std::string out_dir;
   control::SafetyConfig safety;
   control::TiltActionConfig action;
@@ -145,7 +147,7 @@ Settings MakeSettings(const std::string& mode, const Args& args) {
   Settings s;
   s.go = mode == "go";
   if (!s.go && mode != "plan") throw std::invalid_argument("모드는 plan 또는 go");
-  if (!args.count("policy")) throw std::invalid_argument("--policy <정책>.onnx가 필요합니다");
+  if (args.count("policy") == args.count("pid")) throw std::invalid_argument("--policy <정책>.onnx와 --pid 중 하나가 필요합니다");
   s.policy_path = Get(args, "policy", "");
   s.comm = args.count("udp") ? 1 : 0;
   s.video = args.count("video") > 0;
@@ -228,9 +230,23 @@ bool CheckIkRange(const Settings& s, const control::IkController& ik, const cont
   return ik0.status == control::IkStatus::kOk && ik_level.status == control::IkStatus::kOk && diff_deg[0] <= 1.0 && diff_deg[1] <= 1.0 && range_ok;
 }
 
-void PrintPolicy(const Settings& s, obs::ObsBuilder& builder, policy::OnnxPolicy& policy) {
-  std::printf("정책: %s\n", s.policy_path.c_str());
-  for (const auto& [k, v] : policy.metadata()) std::printf("  %s = %s\n", k.c_str(), v.c_str());
+// 관측을 받아 행동을 내는 것: ONNX 정책 또는 PID 기준선 (둘 중 하나만 만든다)
+struct Controller {
+  std::optional<policy::OnnxPolicy> onnx;
+  std::optional<control::PidPathController> pid;
+  void Reset() {
+    if (pid) pid->Reset();
+  }
+  std::optional<control::TiltAction> Act(const obs::Observation& o) { return onnx ? onnx->Act(o) : std::optional<control::TiltAction>(pid->Act(o)); }
+};
+
+void PrintPolicy(const Settings& s, obs::ObsBuilder& builder, Controller& policy) {
+  if (policy.onnx) {
+    std::printf("정책: %s\n", s.policy_path.c_str());
+    for (const auto& [k, v] : policy.onnx->metadata()) std::printf("  %s = %s\n", k.c_str(), v.c_str());
+  } else {
+    std::printf("정책: PID 경로 추종 (행동 크기 %.2f)\n", s.action_scale);
+  }
   // 출발점에 공이 멈춰 있고 판이 수평일 때의 행동 (로드·추론 확인용)
   builder.Reset();
   const auto o = builder.Build(s.maze.start_m, {0.0, 0.0});
@@ -324,7 +340,7 @@ struct Loop {
   control::SafetyFilter& safety;
   vision::BoardTiltCamera& camera;
   sensing::ImuSerialReader& imu;
-  policy::OnnxPolicy& policy;
+  Controller& policy;
   obs::ObsBuilder& builder;
   real::EpisodeJudge& judge;
   real::TorqueGuard& torque;
@@ -392,6 +408,7 @@ EpisodeResult RunEpisode(Loop& L, io::CsvLog& cycles, io::CsvLog& steps) {
   const double t0 = MonotonicSec();
   L.judge.Reset(t0);
   L.builder.Reset();
+  L.policy.Reset();
   L.torque.Reset();
   L.live.SetEpisodeStart(t0);
   Eigen::Vector2d target = Eigen::Vector2d::Zero();
@@ -648,12 +665,14 @@ void WriteSummary(const std::string& path, const std::vector<EpisodeResult>& res
 }
 
 int Run(int argc, char** argv) {
-  if (argc < 2) throw std::invalid_argument("사용법: run_real plan|go --policy <정책>.onnx [--인자 값]");
-  Args args = ParseArgs(argc, argv, 2, {"udp", "video"});
+  if (argc < 2) throw std::invalid_argument("사용법: run_real plan|go (--policy <정책>.onnx | --pid) [--인자 값]");
+  Args args = ParseArgs(argc, argv, 2, {"udp", "video", "pid"});
   const Settings s = MakeSettings(argv[1], args);
 
   // 정책·거리맵 (로봇에 붙기 전에 파일 오류를 알린다)
-  policy::OnnxPolicy policy(s.policy_path);
+  Controller policy;
+  if (s.policy_path.empty()) policy.pid.emplace(control::PidPathConfig{}, control::TiltActionConfig{}, s.action_scale);
+  else policy.onnx.emplace(s.policy_path);
   auto path = std::make_shared<const sim::DistanceMap>(s.maze.geometry);
   obs::ObsBuilder builder(s.obs, path);
   std::printf("미로: %s, 출발점 (%.1f, %.1f) mm, 출구 (%.1f, %.1f) mm, 성공 반경 %.0f mm·%.2f초, 놓침 성공 반경 %.0f mm, 제한 %.0f초\n", s.maze.name.c_str(),
