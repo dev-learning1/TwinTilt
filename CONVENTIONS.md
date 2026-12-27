@@ -305,6 +305,7 @@ git branch -d feature/cce-distance-map
 | `twintilt/` | Python 패키지: `sim/`(미로 생성기), `envs/`(Gymnasium·PettingZoo 환경, 보상, 랜덤화), `rl/`(커리큘럼, 학습 기록, MAPPO) | Python |
 | `scripts/` | Python 실행 진입점: `train_ppo.py`, `train_mappo.py`, `evaluate.py`, `export_onnx.py` | Python |
 | `tests/` | pytest 시험 (바인딩 결과 일치 시험 포함) | Python |
+| `dashboard/` | 대시보드: 화면(`src/`), 서버(`server/`), 시험(`tests/`) | TypeScript, JavaScript |
 | `ros/` | ROS 2: FR5 드라이버 버전 고정(`fr5_driver.repos`, vcstool 형식)·설치 스크립트·patch(`setup_fr5_driver.sh`, `patches/`), 실행 패키지 `twintilt_bringup`(launch). 작업공간 `ros/ws/`는 git 제외 | Bash, Python(launch) |
 | `assets/` | MuJoCo 모델(`mjcf/maze_board.xml`, `mjcf/fr5_dual.xml`, 메시) | MJCF |
 | `configs/` | 학습·환경·랜덤화·실제 로봇 설정 | YAML |
