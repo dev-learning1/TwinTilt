@@ -13,6 +13,7 @@ add_executable(twintilt_core_tests
   test_imu_tilt.cpp
   test_imu_serial.cpp
   test_tilt_profile.cpp
+  test_pid_path.cpp
   test_csv_log.cpp
   test_pinhole_board_projection.cpp
   test_episode_judge.cpp
