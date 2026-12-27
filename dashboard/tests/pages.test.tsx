@@ -21,6 +21,7 @@ const live = (search: string) =>
 
 const training: TrainPanelProps = { state: null, error: null, busy: false, send: () => {}, following: null, onFollow: () => {} };
 const robot: RealControlsProps = { state: { policies: { ppo: { error: null } }, maxEpisodes: 20, session: null }, online: true, error: null, busy: false, send: () => {} };
+const sessionAt = (phase: RealPhase) => ({ algo: 'ppo', episodes: 3, episode: 1, phase, stopping: false, held: phase === 'fail', results: [], warnings: [], error: null, log: [] });
 const defaults = {
   algos: { ppo: { lr: 0.0003 }, mappo: { lr: 0.0003 } },
   totalSteps: { ppo: 5_000_000, mappo: 5_000_000 },
@@ -125,7 +126,7 @@ describe('pages', () => {
 
   it('실물 시작은 확인 전에는 꺼져 있고, 공을 기다릴 때만 판을 시작할 수 있다', () => {
     const panel = (phase?: RealPhase, results: { outcome: string; sec: number }[] = []) => {
-      const session = phase ? { algo: 'ppo', episodes: 3, episode: 1, phase, stopping: false, held: phase === 'fail', results, warnings: [], error: null, log: [] } : null;
+      const session = phase ? { ...sessionAt(phase), results } : null;
       return renderToStaticMarkup(<RealControls {...robot} state={{ ...robot.state!, session }} />);
     };
     expect(panel()).toMatch(/disabled=""[^>]*>PPO 실물 시작/);
@@ -147,14 +148,14 @@ describe('pages', () => {
   });
 
   it('라이브 트윈은 신호가 없으면 알리고, 공은 보일 때만 위치를 적는다', () => {
-    const page = (live: Partial<LiveState['live']>) =>
+    const page = (live: Partial<LiveState['live']>, phase?: RealPhase) =>
       renderToStaticMarkup(
         <RealTwinPage
           options={new LiveOptions()}
           state={{ ...EMPTY_LIVE, run: 'run_real', ball: { x: 12.3, y: 4 }, live: { ...EMPTY_LIVE.live, ...live } }}
           online
           error={null}
-          robot={robot}
+          robot={phase ? { ...robot, state: { ...robot.state!, session: sessionAt(phase) } } : robot}
         />,
       );
     const waiting = page({});
@@ -165,6 +166,13 @@ describe('pages', () => {
     expect(waiting).toContain('api/live/top.mjpg');
     expect(waiting).toContain('Pitch 신호 없음');
     expect(waiting).not.toContain('정상');
+    // 실물 실행이 프로그램을 바꾸는 동안과 끝난 뒤에는 신호가 없는 까닭을 적는다
+    for (const [phase, title] of [['prepare', '다음 동작을 준비하는 중'], ['done', '동작이 끝났습니다'], ['fail', '이상이 있어 멈췄습니다']] as const) {
+      const html = page({}, phase);
+      expect(html).toContain(title);
+      expect(html).not.toContain('실물 로봇의 신호가 없습니다');
+      expect(page({ connected: true }, phase)).not.toContain(title);
+    }
     const filmed = page({ connected: true, arms: true, camera: true });
     expect(filmed).toContain('api/live/real.mjpg');
     expect(filmed).not.toContain('카메라 신호 없음');

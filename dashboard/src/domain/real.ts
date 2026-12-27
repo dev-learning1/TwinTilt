@@ -51,3 +51,14 @@ export const isActive = (phase?: RealPhase) => phase !== undefined && phase !== 
 export const isSuccess = (outcome: string) => outcome === 'success' || outcome === 'success_lost';
 const OUTCOMES: Record<string, string> = { success: '성공', success_lost: '성공', lost: '공 놓침', timeout: '시간 초과', interrupted: '멈춤', running: '이상으로 멈춤' };
 export const outcomeText = (outcome: string) => OUTCOMES[outcome] ?? outcome;
+
+/**
+ * 실물 실행 때문에 로봇 신호가 비어 있을 때의 안내. 다른 까닭으로 신호가 없으면 null.
+ * 로봇은 연결을 하나만 받아, 프로그램을 바꾸는 동안과 다 끝난 뒤에는 신호가 없는 것이 정상이다.
+ */
+export function signalGapNotice(session: RealState['session'] | undefined): { title: string; body: string } | null {
+  if (!session) return null;
+  if (session.phase === 'done') return { title: '동작이 끝났습니다', body: '로봇 연결을 끊었습니다. 지금 그림은 마지막으로 받은 모습입니다.' };
+  if (session.phase === 'fail') return { title: '이상이 있어 멈췄습니다', body: '아래 실물 실행에서 원인을 확인하세요. 지금 그림은 마지막으로 받은 모습입니다.' };
+  return { title: '다음 동작을 준비하는 중', body: '로봇에 다시 연결하고 있습니다. 곧 움직일 수 있으니 손을 대지 마세요. 지금 그림은 마지막으로 받은 모습입니다.' };
+}

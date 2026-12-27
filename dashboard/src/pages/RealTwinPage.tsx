@@ -5,6 +5,7 @@ import { RealCameraPanel } from '../components/live/RealCameraPanel';
 import { MujocoViewport } from '../components/twin/MujocoViewport';
 import type { LiveOptions } from '../domain/LiveOptions';
 import type { GripperState, LiveState } from '../domain/live';
+import { signalGapNotice } from '../domain/real';
 import { LIVE_URL } from '../domain/mujoco';
 
 interface RealTwinPageProps {
@@ -23,7 +24,7 @@ const NO_CAMERA = { title: '카메라 신호 없음', body: 'run_real이나 plat
 export function RealTwinPage({ options, state, online, error, robot }: RealTwinPageProps) {
   const { live } = state;
   const tiltKnown = online && live.connected && (live.arms || live.tiltFrom === 'imu');
-  const waiting = {
+  const waiting = (robot.online && signalGapNotice(robot.state?.session)) || {
     title: '실물 로봇의 신호가 없습니다',
     body: '로봇 상태를 보내는 프로그램을 켜면 바로 보입니다. 지금 그림은 실물의 지금 모습이 아닙니다.',
     detail: live.error,
