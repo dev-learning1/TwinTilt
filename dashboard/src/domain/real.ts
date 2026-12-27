@@ -1,11 +1,11 @@
 export type RealAction = 'start' | 'placed' | 'ball' | 'anyway' | 'stop' | 'lower';
 
 /**
- * home: 두 팔을 초기 자세로 보내고 그리퍼 열기, place: 판을 놓기를 기다림, grip: 판을 잡고 들기, lower: 판을 내리고 놓기.
+ * home: 두 팔을 초기 자세로 보내고 그리퍼 열기, place: 판을 놓기를 기다림, grip: 판을 잡고 들기, hold: 다 풀고 판을 든 채 기다림, lower: 판을 내리고 놓기.
  * 나머지는 run_real이 도는 동안이다. prepare: 연결·영점·수평 맞추기, ball: 공을 놓기를 기다림, far: 공이 출발점에서 멀어 다시 물음,
  * run: 공을 확인하고 정책이 푸는 중, finish: 판을 처음 자세로 되돌리는 중
  */
-export type RealPhase = 'home' | 'place' | 'grip' | 'prepare' | 'ball' | 'far' | 'run' | 'finish' | 'lower' | 'done' | 'fail';
+export type RealPhase = 'home' | 'place' | 'grip' | 'prepare' | 'ball' | 'far' | 'run' | 'finish' | 'hold' | 'lower' | 'done' | 'fail';
 
 /** /api/real이 주는 형식 (dashboard/server/realApi.js). */
 export interface RealState {
@@ -41,6 +41,7 @@ export const PHASE_TEXT: Record<RealPhase, string> = {
   far: '공이 출발점에서 멉니다. 다시 놓거나 그 자리에서 시작하세요',
   run: '로봇이 움직입니다. 공이 멈춘 것을 확인하면 바로 풀기 시작합니다',
   finish: '판을 처음 자세로 되돌리는 중입니다',
+  hold: '정한 횟수를 마쳤습니다. 공을 꺼내고, 손을 뺀 뒤 누르세요',
   lower: '판을 받침에 내려놓고 그리퍼를 엽니다. 손을 대지 마세요',
   done: '끝났습니다',
   fail: '이상이 있어 끝났습니다. 원인을 먼저 확인하세요',

@@ -66,9 +66,12 @@ export function RealControls({ state, online, error, busy, send }: RealControlsP
           {phase === 'far' && (
             <button type="button" className="action" disabled={!online || busy} onClick={() => send('anyway')}>지금 자리에서 시작</button>
           )}
+          {(phase === 'hold' || ((phase === 'ball' || phase === 'far') && session!.results.length > 0)) && (
+            <button type="button" className={phase === 'hold' ? 'action primary' : 'action'} disabled={!online || busy} onClick={() => send('lower')}>미로판 내려놓고 그리퍼 열기</button>
+          )}
           <button type="button" className="action real-stop" disabled={session?.stopping || session?.phase === 'lower'} onClick={() => send('stop')}>정지</button>
           <span className="small-text">
-            {session && ['ball', 'far', 'run', 'place'].includes(session.phase) ? '정지하면 판을 내려놓고 끝냅니다.' : '정지를 눌러도 지금 하는 동작은 마칩니다.'} 급하면 비상정지를 누르세요
+            {session && ['ball', 'far', 'run', 'place', 'hold'].includes(session.phase) ? '정지하면 판을 내려놓고 끝냅니다.' : '정지를 눌러도 지금 하는 동작은 마칩니다.'} 급하면 비상정지를 누르세요
           </span>
         </div>
       )}

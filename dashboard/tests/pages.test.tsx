@@ -124,12 +124,16 @@ describe('pages', () => {
   });
 
   it('실물 시작은 확인 전에는 꺼져 있고, 공을 기다릴 때만 판을 시작할 수 있다', () => {
-    const panel = (phase?: RealPhase) => {
-      const session = phase ? { algo: 'ppo', episodes: 3, episode: 1, phase, stopping: false, held: phase === 'fail', results: [], warnings: [], error: null, log: [] } : null;
+    const panel = (phase?: RealPhase, results: { outcome: string; sec: number }[] = []) => {
+      const session = phase ? { algo: 'ppo', episodes: 3, episode: 1, phase, stopping: false, held: phase === 'fail', results, warnings: [], error: null, log: [] } : null;
       return renderToStaticMarkup(<RealControls {...robot} state={{ ...robot.state!, session }} />);
     };
     expect(panel()).toMatch(/disabled=""[^>]*>PPO 실물 시작/);
     expect(panel('place')).toContain('잡고 들기');
+    expect(panel('hold')).toContain('내려놓고 그리퍼 열기');
+    expect(panel('ball')).not.toContain('내려놓고 그리퍼 열기');
+    expect(panel('ball', [{ outcome: 'success', sec: 8 }])).toContain('내려놓고 그리퍼 열기');
+    expect(panel('run', [{ outcome: 'success', sec: 8 }])).not.toContain('내려놓고 그리퍼 열기');
     expect(panel('fail')).toContain('판 내려놓기');
     expect(panel('done')).not.toContain('판 내려놓기');
     expect(panel('ball')).toContain('이 판 시작');

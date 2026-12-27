@@ -36,11 +36,15 @@ async function advance(robot, phase) {
   if (phase === 'place') return;
   robot.placed();
   await until(robot, phase === 'grip' || phase === 'prepare' ? phase : 'ball');
-  if (phase !== 'run') return;
+  if (phase !== 'run' && phase !== 'hold') return;
   robot.ball();
   await until(robot, 'far');
   robot.anyway();
   await until(robot, 'run');
+  if (phase !== 'hold') return;
+  await until(robot, 'ball');
+  robot.ball();
+  await until(robot, 'hold');
 }
 
 afterEach(() => { delete process.env.FAKE_FAIL; });
@@ -66,13 +70,28 @@ describe('real', () => {
     await until(robot, 'run');
     expect(await until(robot, 'ball')).toMatchObject({ episode: 2, results: [{ outcome: 'success', sec: 8.1 }] });
     robot.ball();
+    await until(robot, 'hold');
+    await new Promise((done) => setTimeout(done, 300));
+    expect(plate()).toMatchObject({ held: true, lift: 50 }); // 누르기 전에는 내리지 않는다
+    robot.lower();
     await until(robot, 'lower');
     expect(await until(robot, 'done', 'fail')).toMatchObject({ phase: 'done', error: null, held: false, results: [{}, {}] });
     expect(plate().calls.slice(3)).toEqual(['status', 'grip', 'move --dz-mm 25', 'move --dz-mm 25', 'status', 'status', 'move --dz-mm -25.00', 'move --dz-mm -25.00', 'release']);
     expect(plate()).toMatchObject({ held: false, lift: 0 });
   });
 
-  it.each(['home', 'place', 'grip', 'prepare', 'ball', 'run'])('%s 단계에서 정지하면 판을 놓은 채로 끝난다', async (phase) => {
+  it('판 사이에 내려놓기를 누르면 남은 판을 하지 않고 끝낸다', async () => {
+    const robot = fakeRobot();
+    await advance(robot, 'run');
+    expect(() => robot.lower()).toThrow('지금은');
+    await until(robot, 'ball');
+    robot.lower();
+    expect(() => robot.ball()).toThrow('지금은');
+    expect(await until(robot, 'done', 'fail', 'hold')).toMatchObject({ phase: 'done', held: false, results: [{ outcome: 'success' }] });
+    expect(plate()).toMatchObject({ held: false, lift: 0 });
+  });
+
+  it.each(['home', 'place', 'grip', 'prepare', 'ball', 'run', 'hold'])('%s 단계에서 정지하면 판을 놓은 채로 끝난다', async (phase) => {
     const robot = fakeRobot();
     await advance(robot, phase);
     robot.stop();

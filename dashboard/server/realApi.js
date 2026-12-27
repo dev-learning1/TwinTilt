@@ -172,8 +172,11 @@ export function createRobot({ config, busy = busyProgram, logDir = `${repo}runs/
   }
 
   async function lowerAndRelease(current) {
-    current.stage = 'lower';
+    current.stage = current.lowering || current.stopping ? 'lower' : 'hold';
     await withPlate(current, async (plate) => {
+      // 사람이 공을 꺼내고 누를 때까지 판을 든 채 기다린다. 연결해 두어 라이브 트윈이 끊기지 않는다
+      while (!current.lowering && !current.stopping && !plate.process.ended) await sleep(50);
+      current.stage = 'lower';
       const height = await lifted(current, plate);
       if (height > config.lift_mm + HEIGHT_TOL_MM) throw new Error(`판이 예상보다 높습니다 (${height.toFixed(1)} mm)`);
       const moves = Math.ceil(height / MAX_MOVE_MM);
@@ -242,14 +245,23 @@ export function createRobot({ config, busy = busyProgram, logDir = `${repo}runs/
     const problem = policyProblem(config.policies[algo]);
     if (problem) throw new Error(problem);
     checkFree();
-    watch({ algo, episodes, stage: 'home', stopping: false, placed: false, held: false, seat: null, real: null, sent: 0, process: null, error: null }, sequence);
+    watch({ algo, episodes, stage: 'home', stopping: false, placed: false, lowering: false, held: false, seat: null, real: null, sent: 0, process: null, error: null }, sequence);
   }
 
-  /** 이상으로 멈춘 뒤, 사람이 확인하고 판을 내려놓게 한다. */
+  /** 판을 내려놓고 끝낸다. 다 푼 뒤, 판과 판 사이, 이상으로 멈춘 뒤(사람이 확인하고)에 누른다. */
   function lower() {
+    if (session?.stage === 'hold') {
+      session.lowering = true;
+      return;
+    }
+    if (session?.stage === 'real') {
+      answer('q', ['ball', 'far']); // 남은 판을 하지 않고 run_real을 끝낸다
+      session.lowering = true;
+      return;
+    }
     if (session?.stage !== 'fail' || !session.held) throw new Error('내려놓을 판이 없습니다');
     checkFree();
-    watch(Object.assign(session, { error: null, stopping: false }), lowerAndRelease);
+    watch(Object.assign(session, { error: null, stopping: false, lowering: true }), lowerAndRelease);
   }
 
   function placed() {
