@@ -160,9 +160,9 @@ cmake -S . -B build
 cmake --build build -j
 ctest --test-dir build
 
-# 학습 (시드 0, 1, 2)
-python scripts/train_ppo.py   --config configs/ppo.yaml   --seed 0
-python scripts/train_mappo.py --config configs/mappo.yaml --seed 0
+# 학습 (시드 0, 1, 2). --exp-id(실험 이름)는 꼭 적는다. --stage를 안 주면 1단계(벽 없는 판)를 학습한다
+python scripts/train_ppo.py   --config configs/ppo.yaml   --seed 0 --exp-id ppo-stage1
+python scripts/train_mappo.py --config configs/mappo.yaml --seed 0 --exp-id mappo-stage1
 python scripts/train_mappo.py --curriculum --seed 0 --exp-id mappo-curriculum   # PPO도 --curriculum
 tensorboard --logdir runs
 
