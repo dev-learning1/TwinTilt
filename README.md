@@ -11,8 +11,8 @@
 FAIRINO FR5 매니퓰레이터 2대가 미로판의 왼쪽 · 오른쪽 손잡이를 하나씩 잡고, 함께 움직여 X축과 Y축 기울기를 만듭니다. 제어 정책은 MuJoCo 시뮬레이션에서 학습한 뒤 추가 학습 없이 실제 로봇에서 실행하며(Sim2Real), **단일 정책(PPO)** 과 **멀티에이전트 협동 정책(MAPPO)** 을 같은 조건에서 비교합니다.
 
 <p align="center">
-  <a href="https://youtu.be/QFnd04TbSF4"><img src="https://img.youtube.com/vi/QFnd04TbSF4/hqdefault.jpg" alt="TwinTilt 최종 시연 영상" width="70%" /></a><br>
-  <a href="https://youtu.be/QFnd04TbSF4">▶ TwinTilt 최종 시연 영상</a>
+  <a href="https://youtu.be/tGkFrR74wL4"><img src="https://img.youtube.com/vi/tGkFrR74wL4/hqdefault.jpg" alt="TwinTilt 최종 시연 영상" width="70%" /></a><br>
+  <a href="https://youtu.be/tGkFrR74wL4">▶ TwinTilt 최종 시연 영상</a>
 </p>
 
 <table>
@@ -87,7 +87,7 @@ FAIRINO FR5 매니퓰레이터 2대가 미로판의 왼쪽 · 오른쪽 손잡�
 <tr><th align="center">담당자</th><th align="center">담당 파트</th><th align="left">주요 기여</th></tr>
 </thead>
 <tbody><tr><td align="center"><a href="https://github.com/postwo">최치언</a></td><td align="center">MAPPO · 제어 ·<br>하드웨어</td><td align="left">• <strong>강화학습</strong> : MAPPO, 멀티 환경, 도메인 랜덤화, 학습 기록<br>• <strong>제어</strong> : FR5 두 팔 모델, 거리맵, IK 제어기, 안전 기능<br>• <strong>하드웨어</strong> : 미로판 · 손잡이 제작, 카메라의 판 자세 인식<br>• <strong>평가</strong> : PPO · MAPPO 비교 분석</td></tr></tbody>
-<tbody><tr><td align="center"><a href="https://github.com/dev-learning1">도희정</a></td><td align="center">PPO · 인식 ·<br>실행</td><td align="left">• <strong>강화학습</strong> : 단일 정책 PPO, 단일 환경, 보상 함수, 커리큘럼<br>• <strong>시뮬레이션</strong> : 미로판 모델, 미로 생성기, 관측 계산<br>• <strong>인식 · 실행</strong> : 공 추적, ONNX 정책 실행(<code>run_real</code>), FR5 드라이버<br>• <strong>평가</strong> : 자동 평가 스크립트</td></tr></tbody>
+<tbody><tr><td align="center"><a href="https://github.com/dev-learning1">도희정</a></td><td align="center">PPO · 인식 ·<br>실행</td><td align="left">• <strong>강화학습</strong> : 단일 정책 PPO, 단일 환경, 보상 함수, 커리큘럼<br>• <strong>시뮬레이션</strong> : 미로판 모델, 미로 생성기, 관측 계산<br>• <strong>인식 · 실행</strong> : 공 추적, ONNX 정책 실행, FR5 드라이버<br>• <strong>평가</strong> : 자동 평가 스크립트</td></tr></tbody>
 </table>
 
 ## 3. 운영 시나리오
